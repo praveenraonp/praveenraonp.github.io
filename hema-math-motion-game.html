@@ -1,0 +1,2515 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="dark" />
+<link rel="icon" href="data:," />
+<title>Hema Math Motion Game</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@500;700;800;900&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.20.0/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/pose-detection@2.1.3/dist/pose-detection.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js"></script>
+<style>
+  :root{
+    color-scheme:dark;
+    --stage:#10142e; --lime:#a8e063; --coral:#ff6b6b; --cyan:#35d0e6;
+    --yellow:#ffd166; --violet:#8b7cf6; --good:#2fbf71; --bad:#ff5252;
+    --glass:rgba(13,17,40,.86); --glassline:rgba(255,255,255,.16);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;height:100%}
+  body{font-family:"Nunito",system-ui,sans-serif;background:var(--stage);color:#fff;overflow:hidden}
+  button{font-family:inherit;cursor:pointer}
+
+  /* ---------- full-page stage ---------- */
+  .stage{position:fixed;inset:0;width:100vw;height:100dvh;background:var(--stage);overflow:hidden;
+    touch-action:manipulation;user-select:none;-webkit-user-select:none}
+  .stage .backdrop{position:absolute;inset:0;
+    background:
+      radial-gradient(circle at 16% 20%, rgba(139,124,246,.5), transparent 42%),
+      radial-gradient(circle at 86% 14%, rgba(53,208,230,.42), transparent 40%),
+      radial-gradient(circle at 50% 112%, rgba(255,107,107,.38), transparent 54%),
+      linear-gradient(160deg,#171d42,#0d1128 72%)}
+  .stage .backdrop::after{content:"";position:absolute;inset:0;
+    background-image:linear-gradient(rgba(255,255,255,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.05) 1px,transparent 1px);
+    background-size:46px 46px;
+    mask-image:radial-gradient(circle at 50% 45%, black 30%, transparent 94%);
+    -webkit-mask-image:radial-gradient(circle at 50% 45%, black 30%, transparent 94%)}
+  .stage video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;
+    transform:scaleX(-1);opacity:0;transition:opacity .5s ease}
+  .stage.camera-on video{opacity:1}
+  .stage.camera-on .backdrop{opacity:.25}
+  .stage canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3}
+
+  /* ---------- floating HUD ---------- */
+  .hud{position:absolute;top:0;left:0;right:0;z-index:16;display:flex;align-items:flex-start;
+    gap:10px;padding:12px 14px;pointer-events:none}
+  .hud .group{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .hud .spacer{flex:1}
+  .pill{display:inline-flex;align-items:center;gap:7px;font-weight:900;font-size:.86rem;
+    background:var(--glass);border:2px solid var(--glassline);border-radius:999px;
+    padding:7px 14px;color:#d6daf5;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+  .pill b{font-family:"Baloo 2","Nunito",system-ui,sans-serif;font-size:1.05rem;color:#fff}
+  .pill small{font-size:.66rem;letter-spacing:.09em;text-transform:uppercase;color:#9aa2cf}
+  .pill.on{color:var(--lime);border-color:rgba(168,224,99,.55)}
+  .pill svg{width:17px;height:17px}
+  .iconbtn{pointer-events:auto;width:42px;height:42px;border-radius:50%;border:2px solid var(--glassline);
+    background:var(--glass);color:#fff;display:inline-flex;align-items:center;justify-content:center;padding:0;position:relative}
+  .iconbtn svg{width:20px;height:20px}
+  /* info buttons: always at top right, dwell or click, toggle panels */
+  .infobtn{pointer-events:auto;position:relative;overflow:hidden;min-height:42px;
+    display:inline-flex;align-items:center;gap:6px;font-weight:900;font-size:.86rem;
+    background:var(--glass);border:2px solid var(--glassline);border-radius:999px;
+    padding:8px 15px;color:#e6e9ff;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);
+    transition:border-color .15s,color .15s,background .15s}
+  .infobtn:hover{border-color:rgba(255,209,102,.7)}
+  .infobtn.active{background:var(--yellow);border-color:var(--yellow);color:#10142e}
+  .infobtn .short{display:none}
+  @media (max-width:760px){
+    .infobtn{padding:7px 11px;font-size:.8rem}
+    .infobtn .full{display:none}
+    .infobtn .short{display:inline}
+  }
+  #timerBar{position:absolute;top:0;left:0;height:6px;width:100%;z-index:11;background:rgba(255,255,255,.12)}
+  #timerFill{height:100%;width:100%;background:linear-gradient(90deg,var(--cyan),var(--lime));transition:width .12s linear}
+  #timerBar.low #timerFill{background:var(--bad)}
+  .dots{display:flex;gap:5px;align-items:center;padding:0 4px}
+  .dots i{width:9px;height:9px;border-radius:50%;background:rgba(255,255,255,.22);display:block}
+  .dots i.done{background:var(--lime)} .dots i.now{background:var(--yellow);transform:scale(1.35)}
+  .dots i.lab{border-radius:2px;transform:rotate(45deg)}
+  .dots i.lab.now{transform:rotate(45deg) scale(1.35)}
+
+  /* ---------- question / lab banner ---------- */
+  .banner{position:absolute;top:64px;left:50%;transform:translateX(-50%);z-index:6;width:min(94vw,820px);
+    background:var(--glass);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+    border:2px solid var(--glassline);border-radius:22px;padding:12px 22px 14px;text-align:center;pointer-events:none}
+  .banner .topic{font-size:.72rem;font-weight:900;letter-spacing:.15em;text-transform:uppercase;color:var(--yellow)}
+  .banner .qtext{font-family:"Baloo 2","Nunito",system-ui,sans-serif;font-weight:800;
+    font-size:clamp(1.5rem,4.4vw,2.6rem);line-height:1.14;margin-top:2px}
+  .banner .qtext sup{font-size:.55em}
+  .banner .hint{font-size:.92rem;font-weight:800;color:#c6cbf0;margin-top:3px;line-height:1.4}
+  .banner .readout{font-family:"Baloo 2","Nunito",system-ui,sans-serif;font-weight:800;
+    font-size:clamp(1.3rem,3.4vw,2rem);color:var(--cyan);line-height:1.2}
+  .banner .holdtrack{height:12px;border-radius:99px;background:rgba(255,255,255,.15);overflow:hidden;margin:9px auto 2px;max-width:420px}
+  .banner .holdfill{height:100%;width:0%;background:linear-gradient(90deg,var(--yellow),var(--lime));border-radius:99px}
+  .hidden{display:none !important}
+
+  /* ---------- answer bubbles ---------- */
+  .target{position:absolute;z-index:6;width:clamp(98px,19vmin,156px);height:clamp(98px,19vmin,156px);
+    border-radius:50%;transform:translate(-50%,-50%);border:4px solid rgba(255,255,255,.88);
+    color:#10142e;font-family:"Baloo 2","Nunito",system-ui,sans-serif;font-weight:800;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;
+    padding:8px;text-align:center;line-height:1.05;
+    box-shadow:0 14px 34px rgba(0,0,0,.42), inset 0 -8px 0 rgba(0,0,0,.14);
+    transition:transform .18s ease, opacity .25s ease, filter .25s ease}
+  .target .letter{font-family:"Nunito";font-weight:900;font-size:.68rem;letter-spacing:.12em;
+    background:rgba(16,20,46,.85);color:#fff;border-radius:99px;padding:2px 9px;margin-bottom:4px}
+  .target .val{font-size:clamp(1.2rem,3.2vmin,1.75rem);word-break:break-word}
+  .target .val sup{font-size:.55em}
+  .target.c0{background:radial-gradient(circle at 32% 28%, #d8f7b8, var(--lime) 68%)}
+  .target.c1{background:radial-gradient(circle at 32% 28%, #bdf0fa, var(--cyan) 68%)}
+  .target.c2{background:radial-gradient(circle at 32% 28%, #ffe9b8, var(--yellow) 68%)}
+  .target.c3{background:radial-gradient(circle at 32% 28%, #ffc4c4, var(--coral) 68%)}
+  .target.hovering{transform:translate(-50%,-50%) scale(1.12)}
+  .target .ring{position:absolute;inset:-12px;border-radius:50%;pointer-events:none;
+    background:conic-gradient(#fff calc(var(--p,0)*1turn), rgba(255,255,255,.18) 0);
+    -webkit-mask:radial-gradient(farthest-side, transparent calc(100% - 8px), black calc(100% - 7px));
+            mask:radial-gradient(farthest-side, transparent calc(100% - 8px), black calc(100% - 7px));
+    opacity:0;transition:opacity .15s}
+  .target.hovering .ring{opacity:1}
+  .target.correct{outline:6px solid var(--good);transform:translate(-50%,-50%) scale(1.18);z-index:8}
+  .target.wrong{outline:6px solid var(--bad);animation:shake .45s ease}
+  .target.dim{opacity:.32;filter:saturate(.4)}
+  @keyframes shake{0%,100%{margin-left:0}20%{margin-left:-9px}40%{margin-left:9px}60%{margin-left:-6px}80%{margin-left:6px}}
+
+  .handcursor{position:absolute;z-index:9;width:46px;height:46px;border-radius:50%;pointer-events:none;
+    border:4px solid #fff;transform:translate(-50%,-50%);display:none;opacity:0}
+  .handcursor::after{content:"";position:absolute;inset:14px;border-radius:50%;background:#fff}
+  .handcursor .tag{position:absolute;top:-24px;left:50%;transform:translateX(-50%);
+    font-size:.66rem;font-weight:900;letter-spacing:.08em;background:rgba(13,17,40,.85);
+    padding:2px 8px;border-radius:99px;color:#fff;white-space:nowrap}
+  #cursorR{background:rgba(255,209,102,.35);box-shadow:0 0 0 6px rgba(255,209,102,.25),0 8px 22px rgba(0,0,0,.45)}
+  #cursorL{background:rgba(53,208,230,.35);box-shadow:0 0 0 6px rgba(53,208,230,.25),0 8px 22px rgba(0,0,0,.45)}
+  .stage.playing .handcursor,.stage.dwell-on .handcursor{display:block}
+
+  .feedback{position:absolute;left:50%;bottom:22px;transform:translate(-50%,16px);z-index:9;
+    width:min(94vw,680px);background:rgba(13,17,40,.94);color:#fff;border-radius:18px;
+    border:2px solid var(--glassline);padding:13px 20px;text-align:center;
+    opacity:0;pointer-events:none;transition:opacity .25s ease, transform .25s ease}
+  .feedback.show{opacity:1;transform:translate(-50%,0)}
+  .feedback .verdict{font-family:"Baloo 2","Nunito",system-ui,sans-serif;font-weight:800;font-size:1.4rem}
+  .feedback .verdict.good{color:var(--lime)} .feedback .verdict.bad{color:#ff9a9a}
+  .feedback .explain{font-weight:700;color:#d6daf5;font-size:1rem;margin-top:2px;line-height:1.45}
+
+  /* gesture progress toast */
+  #gestureToast{position:absolute;top:64px;left:16px;z-index:14;width:210px;background:var(--glass);
+    border:2px solid var(--yellow);border-radius:18px;padding:12px 14px;text-align:center;
+    opacity:0;transform:translateY(-8px);transition:opacity .18s,transform .18s;pointer-events:none}
+  #gestureToast.show{opacity:1;transform:none}
+  #gestureToast .glabel{font-weight:900;font-size:.95rem;line-height:1.3}
+  #gestureToast .gtrack{height:10px;border-radius:99px;background:rgba(255,255,255,.16);overflow:hidden;margin-top:8px}
+  #gestureToast .gfill{height:100%;width:0%;background:var(--yellow);border-radius:99px}
+  #gestureToast svg{width:44px;height:44px}
+
+  /* tiny pose hint, fades away */
+  #poseHint{position:absolute;left:14px;bottom:14px;z-index:8;display:flex;gap:14px;align-items:center;
+    background:rgba(13,17,40,.72);border:1.5px solid var(--glassline);border-radius:16px;padding:8px 14px;
+    font-size:.78rem;font-weight:900;color:#c6cbf0;transition:opacity 1.2s ease;pointer-events:none}
+  #poseHint.faded{opacity:0}
+  #poseHint .ph{display:flex;align-items:center;gap:6px}
+  #poseHint svg{width:26px;height:26px;flex:none}
+
+  /* ---------- overlays & cards ---------- */
+  .overlay{position:absolute;inset:0;z-index:12;display:flex;align-items:center;justify-content:center;
+    padding:18px;background:rgba(10,13,32,.5);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);overflow-y:auto}
+  .overlay[hidden]{display:none}
+  .card{width:min(720px,100%);background:rgba(18,23,52,.95);border:2px solid var(--glassline);
+    border-radius:28px;padding:26px 30px;color:#fff;text-align:center;
+    box-shadow:0 30px 70px rgba(0,0,0,.55);margin:auto;max-height:calc(100dvh - 36px);overflow-y:auto}
+  .card h1{font-family:"Baloo 2","Nunito",system-ui,sans-serif;font-weight:800;
+    font-size:clamp(1.8rem,4.8vw,2.7rem);line-height:1.1;margin:0 0 8px}
+  .card h1 .hl{color:var(--yellow)} .card h1 .hl2{color:var(--cyan)}
+  .card p{color:#c9cef2;font-weight:700;line-height:1.55;margin:0 0 14px}
+  .picklbl{font-size:.72rem;font-weight:900;letter-spacing:.13em;text-transform:uppercase;color:#9aa2cf;margin:14px 0 8px}
+  .chips{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+  .chip{border:2px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);color:#fff;
+    border-radius:999px;padding:10px 16px;font-weight:900;font-size:.92rem;min-height:44px;position:relative;overflow:hidden;
+    transition:background .15s,border-color .15s,transform .15s}
+  .chip.sel{background:var(--yellow);border-color:var(--yellow);color:#10142e}
+  .bigbtns{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-top:20px}
+  .bigbtn{font-family:"Baloo 2","Nunito",system-ui,sans-serif;font-weight:800;font-size:1.18rem;border:none;
+    border-radius:999px;padding:16px 28px;min-height:60px;display:inline-flex;align-items:center;gap:10px;
+    position:relative;overflow:hidden;transition:transform .15s ease, box-shadow .15s ease}
+  .bigbtn svg{width:22px;height:22px;flex:none}
+  .bigbtn.primary{background:linear-gradient(135deg,var(--lime),#7ed957);color:#12240a;box-shadow:0 12px 28px rgba(126,217,87,.4)}
+  .bigbtn.ghost{background:rgba(255,255,255,.1);color:#fff;border:2px solid rgba(255,255,255,.35)}
+  .bigbtn:disabled{opacity:.6;cursor:wait}
+  /* hand-dwell progress bar inside any dwellable button */
+  .dwellbar{position:absolute;left:0;bottom:0;height:7px;width:0%;background:#fff;
+    box-shadow:0 0 12px rgba(255,255,255,.9);pointer-events:none;border-radius:0 99px 99px 0}
+  .privacy{font-size:.84rem;color:#9aa2cf;font-weight:700;margin-top:14px;line-height:1.5}
+  .camerror{color:#ffb3b3;font-weight:900;margin-top:12px;display:none;line-height:1.5}
+  .camerror.show{display:block}
+  .finalstats{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin:16px 0 4px}
+  .finalstats .fs{background:rgba(255,255,255,.08);border:1.5px solid rgba(255,255,255,.14);border-radius:16px;padding:12px 18px;min-width:104px}
+  .finalstats .fs b{display:block;font-family:"Baloo 2","Nunito",system-ui,sans-serif;font-size:1.7rem;line-height:1.1}
+  .finalstats .fs span{font-size:.7rem;font-weight:900;letter-spacing:.1em;text-transform:uppercase;color:#9aa2cf}
+
+  .poselegend{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin:16px 0 4px}
+  .poselegend .pl{background:rgba(255,255,255,.07);border:1.5px solid rgba(255,255,255,.14);
+    border-radius:16px;padding:10px 12px;width:150px;font-weight:900;font-size:.82rem;line-height:1.35;color:#e6e9ff}
+  .poselegend .pl svg{width:52px;height:52px;display:block;margin:0 auto 5px}
+  .poselegend .pl span{display:block;color:#9aa2cf;font-weight:800;font-size:.76rem;margin-top:2px}
+  .posenote{font-size:.82rem;color:#9aa2cf;font-weight:800;margin-top:10px;line-height:1.5}
+
+  /* ---------- help drawer (pose-summoned, never always-on) ---------- */
+  #helpDrawer{position:absolute;top:0;right:0;bottom:0;z-index:15;width:min(400px,92vw);
+    background:rgba(15,19,44,.97);border-left:2px solid var(--glassline);
+    padding:76px 22px calc(22px + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));
+    transform:translateX(105%);transition:transform .32s ease;overflow-y:auto;
+    box-shadow:-24px 0 60px rgba(0,0,0,.5)}
+  #helpDrawer.open{transform:none}
+  #helpDrawer h2{font-family:"Baloo 2","Nunito",system-ui,sans-serif;font-weight:800;font-size:1.5rem;margin:0 0 12px}
+  #helpDrawer p,#helpDrawer li{color:#c9cef2;font-weight:700;line-height:1.6;font-size:.98rem}
+  #helpDrawer ul{margin:0;padding-left:1.15rem}
+  #helpDrawer li{margin:7px 0}
+  #helpDrawer li b{color:#fff}
+  #helpDrawer .body{color:#fff;font-weight:800;line-height:1.6}
+  #helpDrawer .review{list-style:none;margin:14px 0 0;padding:0}
+  #helpDrawer .review li{border-top:1.5px dashed rgba(255,255,255,.2);padding:10px 0;color:#fff}
+  #helpDrawer .review .rq{font-weight:900}
+  #helpDrawer .review .ra{color:#c9cef2;font-size:.9rem}
+  #helpDrawer .review .ra b{color:var(--lime)}
+  #helpClose{width:100%;margin-top:20px}
+  #helpDrawer .poselegend .pl{width:104px;font-size:.76rem}
+
+  .powermove .moveicon{font-family:"Baloo 2","Nunito",system-ui,sans-serif;font-size:3rem;line-height:1;color:var(--yellow)}
+  .powermove .holdtrack{height:14px;border-radius:99px;background:rgba(255,255,255,.15);overflow:hidden;margin:16px auto 4px;max-width:380px}
+  .powermove .holdfill{height:100%;width:0%;background:linear-gradient(90deg,var(--yellow),var(--coral));border-radius:99px}
+
+  @media (max-width:640px){
+    .banner{top:150px;padding:10px 14px 12px}
+    #helpDrawer{padding-top:158px}
+    /* compact two-row HUD so it never covers the card heading */
+    .hud{padding:8px;gap:6px;flex-wrap:wrap}
+    .hud .group{gap:6px}
+    .hud .group:last-child{margin-left:auto}
+    #camPill{display:none}
+    .pill{padding:5px 10px;font-size:.78rem}
+    .infobtn{min-height:38px}
+    .iconbtn{width:38px;height:38px}
+    .overlay{padding-top:112px}
+    .card{max-height:calc(100dvh - 130px)}
+    #gestureToast{top:150px}
+    .card{padding:20px 16px}
+    .poselegend .pl{width:104px}
+    #poseHint{display:none}
+  }
+  @media (max-height:900px){
+    .card{padding:18px 24px}
+    .card h1{font-size:clamp(1.5rem,4vw,2.1rem)}
+    .card p{margin-bottom:8px}
+    .picklbl{margin:9px 0 6px}
+    .chip{padding:7px 13px;min-height:38px}
+    .bigbtns{margin-top:14px}
+    .bigbtn{padding:12px 24px;min-height:52px}
+    .poselegend{margin:10px 0 2px}
+    .poselegend .pl{padding:7px 10px}
+    .poselegend .pl svg{width:38px;height:38px}
+    .posenote,.privacy{margin-top:8px}
+  }
+  @media (prefers-reduced-motion: reduce){
+    *{animation-duration:.001s !important;transition-duration:.001s !important}
+  }
+</style>
+</head>
+<body>
+<div class="stage" id="stage">
+  <div class="backdrop"></div>
+  <video id="video" playsinline muted></video>
+  <canvas id="overlayCanvas"></canvas>
+
+  <div id="timerBar"><div id="timerFill"></div></div>
+  <div class="hud">
+    <div class="group">
+      <span class="pill"><small>Score</small><b id="hudScore">0</b></span>
+      <span class="pill">
+        <svg viewBox="0 0 24 24" fill="#ff8a3d"><path d="M12 2c1 4-4 5.5-4 9a4.5 4.5 0 0 0 9 0c0-1.6-.8-2.8-1.7-4-.3 1-.9 1.8-1.8 2.3C13.3 6.6 13 4 12 2zM12 22a6.5 6.5 0 0 1-6.5-6.5c0-2 1-3.6 2.1-5C9 8.9 10 7.2 10.4 5c2.3 1.6 3.4 4 3.3 6.4.7-.5 1.3-1.3 1.7-2.3 1.9 1.7 3.1 3.9 3.1 6.4A6.5 6.5 0 0 1 12 22z" transform="scale(.92) translate(1,0)"/></svg>
+        <b id="hudStreak">0</b><small>streak</small>
+      </span>
+      <span class="pill"><span class="dots" id="progDots"></span><small id="progLbl">Ready</small></span>
+    </div>
+    <span class="spacer"></span>
+    <div class="group">
+      <span class="pill" id="camPill">Camera off</span>
+      <button class="infobtn dwellable" id="infoWhy" aria-label="Why that answer?"><span class="full">✌️ Why that answer?</span><span class="short">✌️ Why?</span></button>
+      <button class="infobtn dwellable" id="infoHow" aria-label="How to play"><span class="full">How to play</span><span class="short">How</span></button>
+      <button class="infobtn dwellable" id="infoCamera" aria-label="Camera tips"><span class="full">Camera tips</span><span class="short">Camera</span></button>
+      <button class="iconbtn dwellable" id="soundBtn" aria-label="Toggle sound" title="Sound on/off">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"/><path id="soundWaves" d="M15.5 8.5a5 5 0 0 1 0 7M18.4 5.6a9 9 0 0 1 0 12.8"/></svg>
+      </button>
+    </div>
+  </div>
+
+  <div class="banner hidden" id="questionBox">
+    <div class="topic" id="qTopic">Speed Maths</div>
+    <div class="qtext" id="qText"></div>
+    <div class="hint" id="qHint">Reach either hand to the right bubble and hold it there</div>
+  </div>
+
+  <div class="banner hidden" id="labBox">
+    <div class="topic" id="labTopic">Concept Lab</div>
+    <div class="qtext" id="labTitle"></div>
+    <div class="hint" id="labText"></div>
+    <div class="readout" id="labReadout"></div>
+    <div class="holdtrack"><div class="holdfill" id="labHoldFill"></div></div>
+  </div>
+
+  <div id="targets"></div>
+  <div class="handcursor" id="cursorL"><span class="tag">LEFT HAND</span></div>
+  <div class="handcursor" id="cursorR"><span class="tag">RIGHT HAND</span></div>
+
+  <div class="feedback" id="feedback" aria-live="polite">
+    <div class="verdict" id="fbVerdict"></div>
+    <div class="explain" id="fbExplain"></div>
+  </div>
+
+  <div id="gestureToast" aria-live="polite">
+    <div id="gestureIcon"></div>
+    <div class="glabel" id="gestureLabel">Hold the pose…</div>
+    <div class="gtrack"><div class="gfill" id="gestureFill"></div></div>
+  </div>
+
+  <div id="poseHint" class="faded"></div>
+
+  <!-- Start overlay -->
+  <div class="overlay" id="startOverlay">
+    <div class="card">
+      <h1>Maths you play with your <span class="hl">whole body</span>, <span class="hl2">Hema!</span></h1>
+      <p>Reach for answers, run to feel <b>speed</b>, use your arm as a <b>protractor</b>, fill a tank to a <b>percentage</b>, tilt a ramp to learn <b>slope</b>, jump to roll dice and swing to spin a wheel for <b>probability</b>. Concepts first, questions second.</p>
+      <div class="picklbl">Game style</div>
+      <div class="chips" id="modeChips"></div>
+      <div class="picklbl">Topic (for questions)</div>
+      <div class="chips" id="topicChips"></div>
+      <div class="picklbl">Level</div>
+      <div class="chips" id="levelChips"></div>
+      <div class="bigbtns">
+        <button class="bigbtn primary dwellable" id="startCamBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+          <span id="startCamLbl">Start camera &amp; play</span>
+        </button>
+        <button class="bigbtn ghost dwellable" id="startMouseBtn">Play with mouse / touch</button>
+      </div>
+      <div class="camerror" id="camError"></div>
+      <div class="poselegend" id="startPoseLegend"></div>
+      <div class="posenote" id="poseNote">One click is needed so the browser can ask for the camera. After that, <b>no mouse</b> — every button works by holding your hand over it. The <b>info buttons at the top right</b> open <b>Why that answer?</b>, <b>How to play</b> and <b>Camera tips</b> anytime — or show a <b>✌️ victory sign</b> (index + middle fingers up, palm facing the camera) as a shortcut for <i>Why that answer?</i></div>
+      <div class="privacy">The camera runs only on this computer — pose tracking happens in your browser, and nothing is recorded or uploaded.</div>
+    </div>
+  </div>
+
+  <!-- Power move overlay -->
+  <div class="overlay powermove" id="powerOverlay" hidden>
+    <div class="card">
+      <div class="moveicon" id="pmIcon">★</div>
+      <h1 id="pmTitle">Power Move!</h1>
+      <p id="pmText">Raise both hands high above your head and hold.</p>
+      <div class="holdtrack"><div class="holdfill" id="pmFill"></div></div>
+      <p style="margin-top:10px" id="pmSub">Hold the pose to earn +50 bonus points</p>
+      <div class="bigbtns">
+        <button class="bigbtn primary dwellable" id="pmDoneBtn">I did it!</button>
+        <button class="bigbtn ghost dwellable" id="pmSkipBtn">Skip</button>
+      </div>
+      <div class="posenote">No mouse needed — hold your hand over a button to press it.</div>
+    </div>
+  </div>
+
+  <!-- Finish overlay -->
+  <div class="overlay" id="finishOverlay" hidden>
+    <div class="card">
+      <h1 id="finTitle">Round complete!</h1>
+      <p id="finMsg"></p>
+      <div class="finalstats">
+        <div class="fs"><b id="finScore">0</b><span>Score</span></div>
+        <div class="fs"><b id="finAcc">0%</b><span>Questions</span></div>
+        <div class="fs"><b id="finStreak">0</b><span>Best streak</span></div>
+        <div class="fs"><b id="finLabs">0</b><span>Labs done</span></div>
+      </div>
+      <div class="poselegend" id="finishPoseLegend"></div>
+      <div class="bigbtns">
+        <button class="bigbtn primary dwellable" id="againBtn">Play another round</button>
+        <button class="bigbtn ghost dwellable" id="changeBtn">Change style / topic</button>
+      </div>
+      <div class="posenote">No mouse needed — use a pose, or hold your hand over a button to press it.</div>
+    </div>
+  </div>
+
+  <!-- Pose-summoned help drawer -->
+  <aside id="helpDrawer" aria-label="Help panel">
+    <div id="helpBody"></div>
+    <button class="bigbtn ghost dwellable" id="helpClose">Close — back to the game</button>
+    <div class="posenote">Hold your hand over Close, press the same top-right button again, or repeat the gesture, to close. The game is paused while this is open.</div>
+  </aside>
+</div>
+
+<script>
+(function(){
+"use strict";
+/* ================= helpers ================= */
+var $ = function(id){ return document.getElementById(id); };
+function ri(a,b){ return a + Math.floor(Math.random()*(b-a+1)); }
+function pick(arr){ return arr[Math.floor(Math.random()*arr.length)]; }
+function shuffle(arr){ var a=arr.slice(); for(var i=a.length-1;i>0;i--){ var j=Math.floor(Math.random()*(i+1)); var t=a[i];a[i]=a[j];a[j]=t; } return a; }
+function clamp(v,a,b){ return Math.max(a, Math.min(b, v)); }
+function fmt(n){
+  if (typeof n === "string") return n;
+  var r = Math.round(n*100)/100;
+  if (Math.abs(r - Math.round(r)) < 0.001) return String(Math.round(r));
+  return String(r);
+}
+function sup(n){ return "<sup>"+n+"</sup>"; }
+function stripTags(s){ return String(s).replace(/<[^>]+>/g,""); }
+
+/* ================= question bank =================
+   Each generator returns {topic, q (html), answer (display string),
+   options (4 display strings), explain, plain (for review)}        */
+function makeQ(topic, q, answer, distractors, explain, plain){
+  var opts = [String(answer)];
+  var pool = shuffle(distractors.map(String));
+  for (var i=0;i<pool.length && opts.length<4;i++){
+    if (opts.indexOf(pool[i]) === -1) opts.push(pool[i]);
+  }
+  var guard = 0;
+  while (opts.length<4 && guard++<40){
+    var cand;
+    if (String(answer).indexOf("/") !== -1){
+      cand = pick(["1/6","1/4","1/3","1/2","2/3","3/4","5/6","1/12","3/8","5/8","1/5","2/5"]);
+    } else {
+      var base = parseFloat(answer);
+      if (isNaN(base)) break;
+      cand = fmt(base + pick([-3,-2,-1,1,2,3,5,10]) * (Math.abs(base)>=100?10:1));
+    }
+    if (opts.indexOf(cand)===-1) opts.push(cand);
+  }
+  return { topic:topic, q:q, answer:String(answer), options:shuffle(opts),
+           explain:explain, plain:plain||q.replace(/<[^>]+>/g,"") };
+}
+function numDistractors(ans, spreads){
+  return (spreads||[1,-1,2,-2,10,-10]).map(function(s){ return fmt(ans+s); });
+}
+
+var GEN = {
+  speed: function(level){
+    var kind = pick(level===0 ? ["mul","div","sq","frac","add"] :
+                    level===1 ? ["mul","div","sq","frac","near","pct"] :
+                                ["mul2","near","sq","pct","cube","div"]);
+    var a,b,c;
+    if (kind==="mul"){ a=ri(6,level?19:12); b=ri(6,12); c=a*b;
+      return makeQ("Speed Maths", a+" × "+b+" = ?", c, numDistractors(c,[a,-a,b,-b,10]),
+        a+" × "+b+" = "+c+". Break it up: "+a+" × "+(b-1)+" + "+a+" if that is faster."); }
+    if (kind==="mul2"){ a=ri(13,29); b=pick([11,12,15,25]); c=a*b;
+      return makeQ("Speed Maths", a+" × "+b+" = ?", c, numDistractors(c,[a,-a,10,-10,25]),
+        b===25 ? "×25 = ×100 ÷ 4, so "+a+"00 ÷ 4 = "+c+"." :
+        b===11 ? "×11 trick: "+a+"0 + "+a+" = "+c+"." :
+                 a+" × "+b+" = "+c+"."); }
+    if (kind==="div"){ b=ri(4,12); c=ri(6,level?25:15); a=b*c;
+      return makeQ("Speed Maths", a+" ÷ "+b+" = ?", c, numDistractors(c),
+        "Think backwards: "+b+" × "+c+" = "+a+", so "+a+" ÷ "+b+" = "+c+"."); }
+    if (kind==="sq"){ a=ri(level?11:6, level===2?25:20); c=a*a;
+      return makeQ("Speed Maths", a+sup(2)+" = ?", c, numDistractors(c,[2*a-1,-(2*a-1),10,-10]),
+        a+sup(2)+" means "+a+" × "+a+" = "+c+". Squares up to 25 are worth memorising for NEET physics."); }
+    if (kind==="cube"){ a=ri(4,10); c=a*a*a;
+      return makeQ("Speed Maths", a+sup(3)+" = ?", c, numDistractors(c,[a*a,-a*a,100,-100]),
+        a+sup(3)+" = "+a+" × "+a+" × "+a+" = "+c+"."); }
+    if (kind==="frac"){ var d=pick([2,3,4,5,6,8]); c=ri(4,15); a=d*c;
+      return makeQ("Speed Maths", "1/"+d+" of "+a+" = ?", c, numDistractors(c),
+        "“Of” means multiply: "+a+" ÷ "+d+" = "+c+"."); }
+    if (kind==="add"){ a=ri(37,98); b=ri(28,89); c=a+b;
+      return makeQ("Speed Maths", a+" + "+b+" = ?", c, numDistractors(c,[10,-10,1,-1]),
+        "Round and adjust: "+a+" + "+b+" = "+c+"."); }
+    if (kind==="near"){ a=ri(21,59); var d2=pick([1,2,3]); c=a*a-d2*d2;
+      return makeQ("Speed Maths", (a-d2)+" × "+(a+d2)+" = ?", c, numDistractors(c,[d2*d2,-d2*d2,10]),
+        "Use (x−d)(x+d) = x²−d²: "+a+"² − "+d2+"² = "+(a*a)+" − "+(d2*d2)+" = "+c+"."); }
+    /* pct */
+    var p=pick([10,20,25,50,75]); a=pick([40,60,80,120,160,200,240,400]); c=a*p/100;
+    return makeQ("Speed Maths", p+"% of "+a+" = ?", c, numDistractors(c,[a/10,-a/10,5,-5]),
+      p+"% = "+p+"/100, so "+a+" × "+p+"/100 = "+c+".");
+  },
+
+  percent: function(level){
+    var kind = pick(level===0 ? ["of","ratio","share"] :
+                    level===1 ? ["of","inc","ratio","share","conc"] :
+                                ["inc","dec","conc","ratio2","of"]);
+    var a,b,c;
+    if (kind==="of"){ var p=pick([5,15,30,35,40,60,70,80,90]); a=pick([50,80,100,150,200,300,500]); c=a*p/100;
+      return makeQ("Percentages & Ratio", p+"% of "+a+" = ?", fmt(c), numDistractors(c,[a/10,-a/10,5]),
+        "10% of "+a+" is "+fmt(a/10)+". Scale up to "+p+"% → "+fmt(c)+"."); }
+    if (kind==="inc"){ a=pick([40,50,80,100,120,200,250]); var p2=pick([10,20,25,50]); c=a*(1+p2/100);
+      return makeQ("Percentages & Ratio", a+" increased by "+p2+"% = ?", fmt(c), numDistractors(c,[a*p2/100,-a*p2/100,10]),
+        "Increase = "+a+" × "+p2+"/100 = "+fmt(a*p2/100)+", so new value = "+a+" + "+fmt(a*p2/100)+" = "+fmt(c)+"."); }
+    if (kind==="dec"){ a=pick([80,100,120,160,200,400]); var p3=pick([10,20,25,30,50]); c=a*(1-p3/100);
+      return makeQ("Percentages & Ratio", a+" decreased by "+p3+"% = ?", fmt(c), numDistractors(c,[a*p3/100,-a*p3/100,10]),
+        "Decrease = "+fmt(a*p3/100)+", so new value = "+a+" − "+fmt(a*p3/100)+" = "+fmt(c)+"."); }
+    if (kind==="ratio"){ a=ri(2,9); b=ri(2,9); if(a===b)b++; var k=ri(3,12); c=a*k;
+      return makeQ("Percentages & Ratio",
+        "Two quantities are in ratio "+a+" : "+b+". If the second is "+(b*k)+", the first is ?",
+        c, numDistractors(c,[k,-k,b]),
+        "Each part = "+(b*k)+" ÷ "+b+" = "+k+". First = "+a+" × "+k+" = "+c+"."); }
+    if (kind==="share"){ a=ri(2,5); b=ri(2,5); if(a===b)b++; var total=(a+b)*ri(4,15); c=total*a/(a+b);
+      return makeQ("Percentages & Ratio",
+        "Split "+total+" in the ratio "+a+" : "+b+". The first share is ?",
+        fmt(c), [fmt(total*b/(a+b)), fmt(total/(a+b)), fmt(c+ (a+b))],
+        "Total parts = "+(a+b)+", one part = "+fmt(total/(a+b))+", first share = "+a+" × "+fmt(total/(a+b))+" = "+fmt(c)+"."); }
+    if (kind==="conc"){ var solute=pick([5,10,15,20,25]); var sol=solute*pick([4,5,10,20]); c=solute/sol*100;
+      return makeQ("Percentages & Ratio",
+        solute+" g of salt is dissolved to make "+sol+" g of solution. Concentration (%) = ?",
+        fmt(c)+"%", [fmt(c*2)+"%", fmt(c/2)+"%", fmt(c+5)+"%"],
+        "Concentration = solute ÷ solution × 100 = "+solute+"/"+sol+" × 100 = "+fmt(c)+"%. This is everyday NEET chemistry maths."); }
+    /* ratio2 */
+    a=pick([2,3,4]); b=pick([3,5,6]); var x=a*ri(3,9); c=x*b/a;
+    return makeQ("Percentages & Ratio",
+      "If y is proportional to x, and x = "+a+" gives y = "+b+", then x = "+x+" gives y = ?",
+      fmt(c), numDistractors(c,[a,-a,b]),
+      "y/x stays constant: y = "+x+" × "+b+"/"+a+" = "+fmt(c)+". Direct proportion is the heart of many physics graphs.");
+  },
+
+  algebra: function(level){
+    var kind = pick(level===0 ? ["lin","lin2","eval"] :
+                    level===1 ? ["lin2","eval","formula","slope"] :
+                                ["formula","quad","slope","simul","lin2"]);
+    var a,b,c,x;
+    if (kind==="lin"){ a=ri(2,9); x=ri(3,15); b=ri(2,20); c=a*x+b;
+      return makeQ("Algebra", "Solve: "+a+"x + "+b+" = "+c, x, numDistractors(x),
+        "Subtract "+b+": "+a+"x = "+(c-b)+". Divide by "+a+": x = "+x+"."); }
+    if (kind==="lin2"){ a=ri(3,12); x=ri(4,18); b=ri(3,30); c=a*x-b;
+      return makeQ("Algebra", "Solve: "+a+"x − "+b+" = "+c, x, numDistractors(x),
+        "Add "+b+" both sides: "+a+"x = "+(c+b)+", so x = "+x+"."); }
+    if (kind==="eval"){ a=ri(2,6); x=ri(2,9); b=ri(1,9); c=a*x*x+b;
+      return makeQ("Algebra", "If x = "+x+", then "+a+"x"+sup(2)+" + "+b+" = ?", c, numDistractors(c,[a*x,-a*x,10]),
+        "x² = "+(x*x)+", so "+a+" × "+(x*x)+" + "+b+" = "+c+". Square first, then multiply."); }
+    if (kind==="formula"){
+      var f = pick(["v","F","s"]);
+      if (f==="v"){ var u=ri(2,15), acc=ri(2,9), t=ri(2,8); c=u+acc*t;
+        return makeQ("Algebra", "v = u + at. If u = "+u+", a = "+acc+", t = "+t+", then v = ?",
+          c, numDistractors(c,[u,-u,acc]),
+          "v = "+u+" + "+acc+" × "+t+" = "+u+" + "+(acc*t)+" = "+c+". Substituting into physics formulas is pure NEET maths."); }
+      if (f==="F"){ var m=ri(2,20), acc2=ri(2,12); c=m*acc2;
+        return makeQ("Algebra", "F = ma. If m = "+m+" kg and a = "+acc2+" m/s², then F = ? N",
+          c, numDistractors(c,[m,-m,acc2]),
+          "F = "+m+" × "+acc2+" = "+c+" N."); }
+      var vv=ri(5,30), tt=ri(3,12); c=vv*tt;
+      return makeQ("Algebra", "Distance = speed × time. At "+vv+" m/s for "+tt+" s, distance = ? m",
+        c, numDistractors(c,[vv,-vv,tt]),
+        vv+" × "+tt+" = "+c+" m."); }
+    if (kind==="slope"){ var m2=ri(2,9), x1=ri(1,5), y1=ri(1,10), dx=ri(2,6);
+      var x2=x1+dx, y2=y1+m2*dx;
+      return makeQ("Algebra", "Slope of the line through ("+x1+", "+y1+") and ("+x2+", "+y2+") = ?",
+        m2, [fmt(1/m2), fmt(m2+1), fmt(y2-y1)],
+        "Slope = Δy/Δx = ("+y2+"−"+y1+")/("+x2+"−"+x1+") = "+(y2-y1)+"/"+dx+" = "+m2+". Graph slopes give velocity, resistance, and more in NEET."); }
+    if (kind==="quad"){ x=ri(3,15); c=x*x;
+      return makeQ("Algebra", "If x"+sup(2)+" = "+c+" and x &gt; 0, then x = ?", x, numDistractors(x),
+        "√"+c+" = "+x+" because "+x+" × "+x+" = "+c+"."); }
+    /* simul */
+    x=ri(3,15); var y=ri(2,12); var s=x+y, d=x-y;
+    return makeQ("Algebra", "x + y = "+s+" and x − y = "+d+". Then x = ?", x,
+      [fmt(y), fmt(s), fmt(x+2)],
+      "Add the equations: 2x = "+(s+d)+", so x = "+x+".");
+  },
+
+  powers: function(level){
+    var kind = pick(level===0 ? ["mul","sqrt","pow10"] :
+                    level===1 ? ["mul","div","sqrt","sci","pow10"] :
+                                ["sci","log","neg","sqrt2","div"]);
+    var a,b,c;
+    if (kind==="mul"){ a=ri(2,6); b=ri(2,6); c=a+b;
+      return makeQ("Powers & Roots", "2"+sup(a)+" × 2"+sup(b)+" = 2"+sup("?"), c,
+        [fmt(a*b), fmt(Math.abs(a-b)), fmt(c+1)],
+        "Same base: add the powers. "+a+" + "+b+" = "+c+"."); }
+    if (kind==="div"){ a=ri(6,12); b=ri(2,5); c=a-b;
+      return makeQ("Powers & Roots", "10"+sup(a)+" ÷ 10"+sup(b)+" = 10"+sup("?"), c,
+        [fmt(a+b), fmt(a*b), fmt(c+1)],
+        "Same base: subtract the powers. "+a+" − "+b+" = "+c+"."); }
+    if (kind==="sqrt"){ a=pick([4,9,16,25,36,49,64,81,100,121,144,169,196,225]); c=Math.sqrt(a);
+      return makeQ("Powers & Roots", "√"+a+" = ?", c, numDistractors(c),
+        c+" × "+c+" = "+a+", so √"+a+" = "+c+"."); }
+    if (kind==="sqrt2"){ var k=pick([2,3,5]); a=ri(2,6); var inside=a*a*k;
+      return makeQ("Powers & Roots", "√"+inside+" = ?", a+"√"+k,
+        [(a+1)+"√"+k, a+"√"+(k+1), fmt(a*k)],
+        inside+" = "+(a*a)+" × "+k+", and √"+(a*a)+" = "+a+", so √"+inside+" = "+a+"√"+k+"."); }
+    if (kind==="pow10"){ a=ri(2,6); c=Math.pow(10,a);
+      return makeQ("Powers & Roots", "10"+sup(a)+" = ?", c.toLocaleString("en-IN"),
+        [Math.pow(10,a-1).toLocaleString("en-IN"), Math.pow(10,a+1).toLocaleString("en-IN"), (a*10).toLocaleString("en-IN")],
+        "10"+sup(a)+" is 1 followed by "+a+" zeros = "+c.toLocaleString("en-IN")+"."); }
+    if (kind==="sci"){ a=ri(2,9); b=ri(2,5); var a2=ri(2,9); var b2=ri(2,5);
+      var coef=a*a2, exp=b+b2;
+      if (coef>=10){ coef=coef/10; exp+=1; }
+      return makeQ("Powers & Roots",
+        "("+a+" × 10"+sup(b)+") × ("+a2+" × 10"+sup(b2)+") = ? × 10"+sup(exp),
+        fmt(coef), [fmt(coef+1), fmt(a+a2), fmt(coef*2)],
+        "Multiply coefficients ("+a+"×"+a2+"="+(a*a2)+") and add powers ("+b+"+"+b2+"), then tidy to standard form: "+fmt(coef)+" × 10"+sup(exp)+"."); }
+    if (kind==="log"){ a=ri(2,7);
+      return makeQ("Powers & Roots", "log<sub>10</sub>(10"+sup(a)+") = ?", a,
+        [fmt(a+1), fmt(a-1), fmt(Math.pow(10,a))],
+        "log asks “10 to what power?” — 10"+sup(a)+" needs power "+a+". Logs run pH and decibels in NEET."); }
+    /* neg */
+    a=ri(1,4);
+    return makeQ("Powers & Roots", "10"+sup("−"+a)+" = ?", "0."+Array(a).join("0")+"1",
+      ["0."+Array(a+1).join("0")+"1", fmt(Math.pow(10,a)), "−"+Math.pow(10,a)],
+      "Negative power means divide: 1/10"+sup(a)+" = 0."+Array(a).join("0")+"1.");
+  },
+
+  geometry: function(level){
+    var kind = pick(level===0 ? ["tri","area","pyth"] :
+                    level===1 ? ["tri","pyth","trig","circle"] :
+                                ["trig","vector","pyth","tan","circle"]);
+    var a,b,c;
+    if (kind==="tri"){ a=pick([30,40,50,60,70,80,90]); b=pick([30,40,50,60]); if(a+b>=170)b=30; c=180-a-b;
+      return makeQ("Geometry & Trig", "A triangle has angles "+a+"° and "+b+"°. The third angle = ?",
+        c+"°", [(c+10)+"°",(c-10)+"°",(180-a)+"°"],
+        "Angles in a triangle add to 180°: 180 − "+a+" − "+b+" = "+c+"°."); }
+    if (kind==="area"){ a=ri(4,20); b=ri(3,15); c=a*b/2;
+      return makeQ("Geometry & Trig", "Area of a triangle, base "+a+" cm, height "+b+" cm = ? cm²",
+        fmt(c), [fmt(a*b), fmt(c+ a), fmt(a+b)],
+        "Area = ½ × base × height = ½ × "+a+" × "+b+" = "+fmt(c)+" cm²."); }
+    if (kind==="pyth"){ var t=pick([[3,4,5],[6,8,10],[5,12,13],[9,12,15],[8,15,17],[12,16,20]]);
+      return makeQ("Geometry & Trig", "Right triangle legs "+t[0]+" and "+t[1]+". Hypotenuse = ?",
+        t[2], numDistractors(t[2],[2,-2,1]),
+        t[0]+"² + "+t[1]+"² = "+(t[0]*t[0]+t[1]*t[1])+" = "+t[2]+"². Pythagoras finds resultant vectors too."); }
+    if (kind==="circle"){ a=pick([7,14,21,10,20]); c=2*a;
+      var askD = Math.random()<0.5;
+      if (askD) return makeQ("Geometry & Trig", "A circle has radius "+a+" cm. Its diameter = ? cm",
+        c, [fmt(a), fmt(c+7), fmt(Math.round(3.14*c))],
+        "Diameter = 2 × radius = "+c+" cm.");
+      var circ = Math.round(2*3.14*a*10)/10;
+      return makeQ("Geometry & Trig", "Circumference of a circle with radius "+a+" cm (π ≈ 3.14) ≈ ? cm",
+        fmt(circ), [fmt(Math.round(3.14*a*10)/10), fmt(Math.round(3.14*a*a*10)/10), fmt(circ+10)],
+        "C = 2πr = 2 × 3.14 × "+a+" ≈ "+fmt(circ)+" cm."); }
+    if (kind==="trig"){
+      var table = [["sin 30°","1/2"],["cos 60°","1/2"],["sin 90°","1"],["cos 0°","1"],
+                   ["tan 45°","1"],["sin 60°","√3/2"],["cos 30°","√3/2"],["sin 0°","0"],
+                   ["cos 90°","0"],["tan 30°","1/√3"],["sin 45°","1/√2"],["cos 45°","1/√2"]];
+      var row = pick(table);
+      var wrongs = shuffle(["0","1/2","1","√3/2","1/√2","1/√3"].filter(function(v){return v!==row[1];})).slice(0,3);
+      return makeQ("Geometry & Trig", row[0]+" = ?", row[1], wrongs,
+        row[0]+" = "+row[1]+". Standard angles (0°, 30°, 45°, 60°, 90°) come up constantly in NEET physics — know them cold."); }
+    if (kind==="vector"){ var t2=pick([[3,4,5],[6,8,10],[5,12,13],[9,12,15]]);
+      return makeQ("Geometry & Trig",
+        "A force has components "+t2[0]+" N and "+t2[1]+" N at right angles. Resultant = ? N",
+        t2[2], [fmt(t2[0]+t2[1]), fmt(t2[2]+2), fmt(Math.abs(t2[0]-t2[1]))],
+        "Resultant = √("+t2[0]+"² + "+t2[1]+"²) = √"+(t2[0]*t2[0]+t2[1]*t2[1])+" = "+t2[2]+" N."); }
+    /* tan */
+    var t3=pick([[3,4],[4,3],[5,12],[12,5],[1,1],[6,8]]);
+    return makeQ("Geometry & Trig",
+      "In a right triangle, opposite side = "+t3[0]+", adjacent = "+t3[1]+". tan θ = ?",
+      t3[0]+"/"+t3[1], [t3[1]+"/"+t3[0], t3[0]+"/"+Math.round(Math.sqrt(t3[0]*t3[0]+t3[1]*t3[1])), fmt(t3[0]+t3[1])],
+      "tan θ = opposite ÷ adjacent = "+t3[0]+"/"+t3[1]+". (SOH-CAH-TOA!)");
+  },
+
+  units: function(level){
+    var kind = pick(level===0 ? ["len","vol","speed"] :
+                    level===1 ? ["kmh","len","density","speed","mag"] :
+                                ["kmh","density","mag","graph","avg"]);
+    var a,b,c;
+    if (kind==="len"){ a=pick([2,3,5,7,12,25]); c=a*100;
+      return makeQ("Units & Graphs", a+" m = ? cm", c.toLocaleString("en-IN"),
+        [(a*10).toLocaleString("en-IN"),(a*1000).toLocaleString("en-IN"),fmt(c+100)],
+        "1 m = 100 cm, so "+a+" m = "+c+" cm. Unit conversion is free marks in NEET — never skip it."); }
+    if (kind==="vol"){ a=pick([1,2,3,5]); c=a*1000;
+      return makeQ("Units & Graphs", a+" litre = ? mL", c.toLocaleString("en-IN"),
+        [(a*100).toLocaleString("en-IN"),(a*10000).toLocaleString("en-IN"),fmt(a*500)],
+        "1 L = 1000 mL, so "+a+" L = "+c+" mL."); }
+    if (kind==="kmh"){ a=pick([18,36,54,72,90,108]); c=a*5/18;
+      return makeQ("Units & Graphs", a+" km/h = ? m/s", fmt(c),
+        [fmt(a*18/5), fmt(c+5), fmt(c*2)],
+        "km/h → m/s: multiply by 5/18. "+a+" × 5/18 = "+fmt(c)+" m/s."); }
+    if (kind==="speed"){ b=ri(3,12); c=ri(4,20); a=b*c;
+      return makeQ("Units & Graphs", "A cyclist covers "+a+" m in "+b+" s. Speed = ? m/s",
+        c, numDistractors(c,[b,-b,2]),
+        "Speed = distance ÷ time = "+a+" ÷ "+b+" = "+c+" m/s."); }
+    if (kind==="density"){ b=pick([2,4,5,10,20]); c=pick([2,3,5,8]); a=b*c;
+      return makeQ("Units & Graphs", "Mass "+a+" g, volume "+b+" cm³. Density = ? g/cm³",
+        c, numDistractors(c), "Density = mass ÷ volume = "+a+" ÷ "+b+" = "+c+" g/cm³."); }
+    if (kind==="mag"){ b=pick([2,4,5,10]); c=pick([5,10,20,40]); a=b*c;
+      return makeQ("Units & Graphs",
+        "Under a microscope, image size = "+a+" mm, object size = "+b+" mm. Magnification = ?×",
+        c, numDistractors(c,[b,-b,5]),
+        "Magnification = image ÷ object = "+a+" ÷ "+b+" = "+c+"×. Classic NEET biology maths."); }
+    if (kind==="graph"){ var m=ri(2,8), dx=ri(2,6), dy=m*dx;
+      return makeQ("Units & Graphs",
+        "On a distance–time graph, distance rises "+dy+" m while time rises "+dx+" s. Speed = ? m/s",
+        m, [fmt(dy), fmt(dx), fmt(m+2)],
+        "Slope = Δdistance/Δtime = "+dy+"/"+dx+" = "+m+" m/s. Reading slopes is a NEET superpower."); }
+    /* avg */
+    a=ri(10,40); b=a+ri(10,40); c=(a+b)/2;
+    return makeQ("Units & Graphs", "Average of "+a+" and "+b+" = ?", fmt(c),
+      numDistractors(c,[5,-5,10]),
+      "("+a+" + "+b+") ÷ 2 = "+fmt(c)+".");
+  },
+
+  probability: function(level){
+    function gcd(x,y){ return y ? gcd(y, x%y) : x; }
+    function fr(n,d){ var g = gcd(n,d); return (n/g)+"/"+(d/g); }
+    var kind = pick(level===0 ? ["coin","dieFace","dieEven","marbles","spinner"] :
+                    level===1 ? ["marbles","cards","twoCoins","dieGreater","complement","percent"] :
+                                ["twoDice","noReplace","expected","atLeastOne","independent","marbles"]);
+    var a,b,c,t;
+    if (kind==="coin")
+      return makeQ("Probability", "A fair coin is tossed once. P(heads) = ?", "1/2",
+        ["1/4","1/3","2/3"],
+        "P(event) = favourable outcomes ÷ total outcomes = 1 ÷ 2 = 1/2.");
+    if (kind==="dieFace"){ a=ri(1,6);
+      return makeQ("Probability", "A fair die is rolled once. P(rolling a "+a+") = ?", "1/6",
+        ["1/3","1/2","5/6"],
+        "One favourable face out of 6 equally likely faces: P = 1/6."); }
+    if (kind==="dieEven")
+      return makeQ("Probability", "A fair die is rolled once. P(even number) = ?", "1/2",
+        ["1/6","1/3","2/3"],
+        "Even faces are 2, 4, 6 — that is 3 out of 6, and 3/6 simplifies to 1/2.");
+    if (kind==="spinner"){
+      var sec = pick([[180,"1/2"],[120,"1/3"],[90,"1/4"],[60,"1/6"]]);
+      return makeQ("Probability",
+        "A spinner's red sector covers "+sec[0]+"° of the full 360° circle. P(red) = ?",
+        sec[1], ["1/2","1/3","1/4","1/6","2/3"],
+        "P(red) = red angle ÷ full circle = "+sec[0]+"/360 = "+sec[1]+". Bigger sector, bigger probability."); }
+    if (kind==="marbles"){ a=ri(2,6); b=ri(2,6); t=a+b;
+      return makeQ("Probability",
+        "A bag has "+a+" red and "+b+" blue marbles. One is picked at random. P(red) = ?",
+        fr(a,t), [fr(b,t), fr(1,t), fr(a+1,t+1), fr(b+1,t+1)],
+        "Favourable = "+a+" red, total = "+t+" marbles, so P(red) = "+a+"/"+t+" = "+fr(a,t)+"."); }
+    if (kind==="cards"){
+      var card = pick([["ace","1/13","4 aces out of 52 cards: 4/52 = 1/13."],
+                       ["red card","1/2","26 of the 52 cards are red: 26/52 = 1/2."],
+                       ["king","1/13","4 kings out of 52 cards: 4/52 = 1/13."],
+                       ["heart","1/4","13 hearts out of 52 cards: 13/52 = 1/4."]]);
+      return makeQ("Probability", "One card is drawn from a shuffled 52-card deck. P("+card[0]+") = ?",
+        card[1], ["1/52","1/4","1/2","4/13","1/13"], card[2]); }
+    if (kind==="twoCoins")
+      return makeQ("Probability", "Two fair coins are tossed. P(both heads) = ?", "1/4",
+        ["1/2","1/3","3/4"],
+        "Outcomes: HH, HT, TH, TT. Only 1 of 4 is both heads, so P = 1/4. (Also 1/2 × 1/2.)");
+    if (kind==="dieGreater"){ a=pick([2,3,4]); c=6-a;
+      return makeQ("Probability", "A fair die is rolled. P(number greater than "+a+") = ?",
+        fr(c,6), [fr(a,6), fr(c+1,6), "1/6"],
+        "Faces greater than "+a+": there are "+c+" of them out of 6, so P = "+c+"/6 = "+fr(c,6)+"."); }
+    if (kind==="complement"){ a=ri(1,6);
+      return makeQ("Probability", "A fair die is rolled. P(not rolling a "+a+") = ?", "5/6",
+        ["1/6","1/5","2/3"],
+        "P(not "+a+") = 1 − P("+a+") = 1 − 1/6 = 5/6. The complement trick saves counting."); }
+    if (kind==="percent"){
+      var pc = pick([["1/4","25%"],["1/2","50%"],["1/5","20%"],["3/4","75%"],["1/10","10%"]]);
+      return makeQ("Probability", "A probability of "+pc[0]+" written as a percentage is ?",
+        pc[1], ["25%","50%","20%","75%","10%","4%"],
+        pc[0]+" × 100 = "+pc[1]+". Probabilities live between 0 and 1, or 0% and 100%."); }
+    if (kind==="twoDice")
+      return makeQ("Probability", "Two fair dice are rolled. P(total of 7) = ?", "1/6",
+        ["1/36","7/36","1/12"],
+        "36 equally likely pairs; 6 of them total 7 — (1,6),(2,5),(3,4),(4,3),(5,2),(6,1) — so P = 6/36 = 1/6. Seven is the most likely total!");
+    if (kind==="noReplace"){
+      var bag = pick([[3,2],[4,2],[3,3],[5,3]]); a=bag[0]; b=bag[1]; t=a+b;
+      return makeQ("Probability",
+        "A bag has "+a+" red and "+b+" blue marbles. Two are drawn without putting the first back. P(both red) = ?",
+        fr(a*(a-1), t*(t-1)), [fr(a*a,t*t), fr(a,t), fr(a-1,t-1)],
+        "First red: "+a+"/"+t+". Then "+(a-1)+" reds remain out of "+(t-1)+": P = "+a+"/"+t+" × "+(a-1)+"/"+(t-1)+" = "+fr(a*(a-1),t*(t-1))+"."); }
+    if (kind==="expected"){ a=pick([30,60,120,300]); c=a/6;
+      return makeQ("Probability",
+        "A fair die is rolled "+a+" times. About how many sixes do you expect?",
+        c, [a/3, a/12, 6, c+5],
+        "Expected frequency = trials × probability = "+a+" × 1/6 = "+c+". “About” — luck still wobbles it."); }
+    if (kind==="atLeastOne")
+      return makeQ("Probability", "Two fair coins are tossed. P(at least one head) = ?", "3/4",
+        ["1/4","1/2","2/3"],
+        "Only TT has no head, so P(at least one head) = 1 − 1/4 = 3/4.");
+    /* independent */
+    return makeQ("Probability",
+      "A coin is tossed and a die is rolled. P(heads AND a six) = ?", "1/12",
+      ["1/8","1/3","7/12"],
+      "Independent events multiply: P(heads) × P(six) = 1/2 × 1/6 = 1/12.");
+  }
+};
+
+var TOPICS = [
+  {id:"mixed",    label:"Mixed NEET Toolkit"},
+  {id:"speed",    label:"Speed Maths"},
+  {id:"percent",  label:"Percentages & Ratio"},
+  {id:"algebra",  label:"Algebra & Formulas"},
+  {id:"powers",   label:"Powers & Roots"},
+  {id:"geometry", label:"Geometry & Trig"},
+  {id:"units",    label:"Units & Graphs"},
+  {id:"probability", label:"Probability & Chance"}
+];
+var LEVELS = [
+  {id:0, label:"Foundation · Gr 7–8", time:35},
+  {id:1, label:"Builder · Gr 9–10", time:30},
+  {id:2, label:"NEET Edge · Gr 11–12", time:25}
+];
+var TOTAL_Q = 10;
+
+/* ================= modes & state ================= */
+var MODES = [
+  {id:"adventure", label:"Adventure · labs + questions"},
+  {id:"lab",       label:"Concept Labs only"},
+  {id:"quiz",      label:"Quiz Reach only"}
+];
+var LAB_TYPES = ["speed","angle","fill","slope","dice","spinner"];
+var state = {
+  modeStyle:"adventure", topic:"mixed", level:0,
+  mode:"idle", /* idle | playing | feedback | power | labIntro | lab | labDone | finished */
+  activities:[], actIndex:0, qTotal:0, qAnswered:0,
+  score:0, streak:0, bestStreak:0, correct:0, powerMoves:0, labsDone:0,
+  current:null, deadline:0, qDuration:35, missed:[],
+  cameraOn:false, detector:null, sound:true,
+  lastExplain:"", helpOpen:null, pausedAt:0
+};
+var targetEls = [];
+var lastPlain = "";
+
+/* input points: both hands + mouse */
+var points = {
+  L:{x:-999,y:-999,tx:-999,ty:-999,visible:false},
+  R:{x:-999,y:-999,tx:-999,ty:-999,visible:false},
+  M:{x:-999,y:-999,tx:-999,ty:-999,visible:false,lastMove:0}
+};
+var posePts = null;
+
+/* ================= sound ================= */
+var audioCtx = null;
+function beep(freq, dur, type, delay){
+  if (!state.sound) return;
+  try{
+    if (!audioCtx) audioCtx = new (window.AudioContext||window.webkitAudioContext)();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+    var t = audioCtx.currentTime + (delay||0);
+    var o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = type||"sine"; o.frequency.value = freq;
+    g.gain.setValueAtTime(0.16, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t+dur);
+    o.connect(g); g.connect(audioCtx.destination);
+    o.start(t); o.stop(t+dur+0.02);
+  }catch(e){}
+}
+function sndGood(){ beep(660,.14,"sine",0); beep(880,.18,"sine",.1); beep(1320,.24,"sine",.2); }
+function sndBad(){ beep(220,.25,"triangle",0); beep(165,.3,"triangle",.12); }
+function sndPower(){ [523,659,784,1046].forEach(function(f,i){ beep(f,.16,"sine",i*.09); }); }
+
+/* ================= pose icons (stick figures) ================= */
+function poseSVG(kind){
+  if (kind === "victory"){
+    /* two fingers up in a V over a folded fist */
+    return '<svg viewBox="0 0 60 60" fill="none" stroke="#ffd166" stroke-width="5" stroke-linecap="round" aria-hidden="true">'
+      + '<path d="M26 34 L19 9"/><path d="M35 34 L42 9"/>'
+      + '<path d="M17 36 a6 6 0 0 1 6-6 h15 a6 6 0 0 1 6 6 v9 a9 9 0 0 1-9 9 h-9 a9 9 0 0 1-9-9 z" fill="rgba(255,209,102,.22)"/>'
+      + '<path d="M24 42 h13" stroke-width="4"/></svg>';
+  }
+  var armL, armR;
+  if (kind==="right"){ armR='<path d="M30 22 L40 10"/>'; armL='<path d="M30 22 L20 34"/>'; }
+  else if (kind==="left"){ armL='<path d="M30 22 L20 10"/>'; armR='<path d="M30 22 L40 34"/>'; }
+  else { armL='<path d="M30 22 L20 10"/>'; armR='<path d="M30 22 L40 10"/>'; }
+  return '<svg viewBox="0 0 60 60" fill="none" stroke="#ffd166" stroke-width="4" stroke-linecap="round" aria-hidden="true">'
+    + '<circle cx="30" cy="10" r="6" fill="#fff" stroke="none"/>'
+    + '<path d="M30 17 L30 36"/>' + armL + armR
+    + '<path d="M30 36 L21 52 M30 36 L39 52"/></svg>';
+}
+var POSE_LEGEND = [
+  {kind:"victory", title:"Victory sign ✌️", sub:"two fingers up, palm to camera, hold", opens:"Why that answer?"},
+  {kind:"left",  title:"Left hand up",  sub:"bent elbow, close to head, hold", opens:"How to play"},
+  {kind:"both",  title:"Both hands up", sub:"bent elbow, close to head, hold", opens:"Camera tips"}
+];
+function renderPoseLegend(el, items){
+  el.innerHTML = items.map(function(it){
+    return '<div class="pl">'+poseSVG(it.kind)+it.title+'<span>'+it.sub+'</span><span style="color:#35d0e6">→ '+it.opens+'</span></div>';
+  }).join("");
+}
+renderPoseLegend($("startPoseLegend"), POSE_LEGEND);
+renderPoseLegend($("finishPoseLegend"), [
+  {kind:"right", title:"Right hand up", sub:"hold the pose", opens:"Play another round"},
+  {kind:"left",  title:"Left hand up",  sub:"hold the pose", opens:"Change style / topic"},
+  {kind:"victory", title:"Victory sign ✌️", sub:"two fingers up, hold", opens:"Why that answer? + review"}
+]);
+$("poseHint").innerHTML = POSE_LEGEND.map(function(it){
+  return '<span class="ph">'+poseSVG(it.kind)+it.opens+'</span>';
+}).join("");
+var poseHintTimer = null;
+function flashPoseHint(){
+  var el = $("poseHint");
+  el.classList.remove("faded");
+  clearTimeout(poseHintTimer);
+  poseHintTimer = setTimeout(function(){ el.classList.add("faded"); }, 7000);
+}
+
+/* ================= chips (hand-dwellable) ================= */
+function buildChips(el, items, getSel, onPick){
+  el.innerHTML = "";
+  items.forEach(function(it){
+    var b = document.createElement("button");
+    b.className = "chip dwellable" + (getSel()===it.id ? " sel" : "");
+    b.textContent = it.label;
+    b.setAttribute("aria-pressed", getSel()===it.id ? "true":"false");
+    b.addEventListener("click", function(){ onPick(it.id); refreshChips(); armDwellButtons(); beep(520,.07); });
+    el.appendChild(b);
+  });
+}
+function refreshChips(){
+  buildChips($("modeChips"), MODES, function(){return state.modeStyle;}, function(id){ state.modeStyle=id; });
+  buildChips($("topicChips"), TOPICS, function(){return state.topic;}, function(id){ state.topic=id; });
+  buildChips($("levelChips"), LEVELS, function(){return state.level;}, function(id){ state.level=id; });
+}
+refreshChips();
+
+/* ================= HUD ================= */
+function updateHUD(){
+  $("hudScore").textContent = state.score;
+  $("hudStreak").textContent = state.streak;
+  var total = state.activities.length;
+  $("progLbl").textContent = total
+    ? "Activity " + Math.min(state.actIndex, total) + " of " + total
+    : "Ready";
+  var dots = $("progDots"); dots.innerHTML = "";
+  state.activities.forEach(function(a, i){
+    var d = document.createElement("i");
+    if (a.kind === "lab") d.className = "lab";
+    if (i < state.actIndex - 1 || state.mode === "finished") d.classList.add("done");
+    else if (i === state.actIndex - 1) d.classList.add("now");
+    dots.appendChild(d);
+  });
+}
+
+/* ================= round structure ================= */
+function buildActivities(){
+  var labs = shuffle(LAB_TYPES);
+  var acts = [], i;
+  if (state.modeStyle === "lab"){
+    acts = labs.map(function(t){ return {kind:"lab", lab:t}; });
+  } else if (state.modeStyle === "quiz"){
+    for (i=0;i<TOTAL_Q;i++) acts.push({kind:"q"});
+  } else {
+    /* adventure: concepts woven between questions, never Q&A only;
+       one of the four labs is always a probability lab */
+    if (!labs.slice(0,4).some(function(t){ return t==="dice" || t==="spinner"; }))
+      labs[3] = pick(["dice","spinner"]);
+    var pattern = ["q","q","lab","q","lab","q","q","lab","q","lab","q","q"];
+    var li = 0;
+    pattern.forEach(function(k){
+      if (k === "lab") acts.push({kind:"lab", lab:labs[li++ % labs.length]});
+      else acts.push({kind:"q"});
+    });
+  }
+  return acts;
+}
+
+function startRound(){
+  state.activities = buildActivities();
+  state.actIndex = 0; state.score = 0; state.streak = 0; state.bestStreak = 0;
+  state.correct = 0; state.powerMoves = 0; state.labsDone = 0; state.missed = [];
+  state.qTotal = state.activities.filter(function(a){ return a.kind==="q"; }).length;
+  state.qAnswered = 0; lastPlain = ""; state.lastExplain = "";
+  closeHelp(true);
+  $("startOverlay").hidden = true;
+  $("finishOverlay").hidden = true;
+  $("powerOverlay").hidden = true;
+  $("stage").classList.add("playing");
+  updateHUD();
+  flashPoseHint();
+  nextActivity();
+}
+
+function nextActivity(){
+  hideFeedback();
+  if (state.actIndex >= state.activities.length){ finishRound(); return; }
+  var act = state.activities[state.actIndex];
+  state.actIndex++;
+  updateHUD();
+  if (act.kind === "lab") startLab(act.lab);
+  else nextQuestion();
+}
+
+/* ================= quiz reach ================= */
+var POS_SETS = [
+  [[13,40],[87,40],[13,82],[87,82]],
+  [[12,36],[88,46],[18,84],[82,78]],
+  [[16,46],[84,36],[12,80],[88,84]],
+  [[13,42],[87,42],[24,85],[76,85]]
+];
+var dwellAns = {target:-1, since:0, armed:false, startX:null, startY:null, startAt:0};
+
+function nextQuestion(){
+  $("labBox").classList.add("hidden");
+  var topicId = state.topic === "mixed"
+    ? pick(["speed","percent","algebra","powers","geometry","units","probability"])
+    : state.topic;
+  var q, tries = 0;
+  do { q = GEN[topicId](state.level); tries++; } while (q.plain === lastPlain && tries < 8);
+  lastPlain = q.plain;
+  state.current = q;
+  state.mode = "playing";
+  state.qDuration = LEVELS[state.level].time;
+  state.deadline = performance.now() + state.qDuration*1000;
+  dwellAns = {target:-1, since:0, armed:false, startX:null, startY:null, startAt:performance.now()};
+
+  $("qTopic").textContent = q.topic;
+  $("qText").innerHTML = q.q;
+  $("qHint").textContent = state.cameraOn
+    ? "Reach either hand to the right bubble and hold it there"
+    : "Move your mouse into the right bubble and hold — or tap / press 1–4";
+  $("questionBox").classList.remove("hidden");
+
+  var wrap = $("targets"); wrap.innerHTML = ""; targetEls = [];
+  var pos = pick(POS_SETS);
+  q.options.forEach(function(opt, i){
+    var b = document.createElement("button");
+    b.className = "target c"+i;
+    b.style.left = pos[i][0]+"%"; b.style.top = pos[i][1]+"%";
+    b.innerHTML = '<span class="ring"></span><span class="letter">'+(i+1)+'</span><span class="val">'+opt+'</span>';
+    b.setAttribute("aria-label", "Answer "+(i+1)+": "+stripTags(opt));
+    b.addEventListener("click", function(){ answer(i); });
+    wrap.appendChild(b); targetEls.push(b);
+  });
+  updateHUD();
+}
+
+function answer(i){
+  if (state.mode !== "playing" || state.helpOpen) return;
+  state.mode = "feedback";
+  state.qAnswered++;
+  var q = state.current;
+  var chosen = q.options[i];
+  var isRight = chosen === q.answer;
+  var timeLeft = Math.max(0, (state.deadline - performance.now())/1000);
+  targetEls.forEach(function(el, j){
+    el.classList.remove("hovering");
+    if (q.options[j] === q.answer) el.classList.add("correct");
+    else if (j === i) el.classList.add("wrong");
+    else el.classList.add("dim");
+  });
+  var verdict;
+  if (isRight){
+    state.correct++; state.streak++;
+    state.bestStreak = Math.max(state.bestStreak, state.streak);
+    var gained = 100 + Math.round(timeLeft*4) + Math.min(state.streak-1,5)*10;
+    state.score += gained;
+    verdict = pick(["Yes! Nailed it","Brilliant reach!","Exactly right!","Superb!"]) + "  +" + gained;
+    sndGood(); confetti();
+  } else {
+    state.streak = 0;
+    state.missed.push(q);
+    verdict = "Not quite — answer is " + stripTags(q.answer);
+    sndBad();
+  }
+  state.lastExplain = q.explain;
+  showFeedback(verdict, isRight, q.explain);
+  updateHUD();
+  setTimeout(afterQuestion, isRight ? 2100 : 3200);
+}
+
+function timeoutQuestion(){
+  if (state.mode !== "playing") return;
+  state.mode = "feedback";
+  state.qAnswered++;
+  var q = state.current;
+  state.streak = 0;
+  state.missed.push(q);
+  targetEls.forEach(function(el, j){
+    el.classList.remove("hovering");
+    if (q.options[j] === q.answer) el.classList.add("correct"); else el.classList.add("dim");
+  });
+  state.lastExplain = q.explain;
+  showFeedback("Time's up — answer is " + stripTags(q.answer), false, q.explain);
+  sndBad(); updateHUD();
+  setTimeout(afterQuestion, 3200);
+}
+
+function showFeedback(verdict, good, explain){
+  var v = $("fbVerdict");
+  v.textContent = verdict;
+  v.className = "verdict " + (good ? "good" : "bad");
+  $("fbExplain").innerHTML = explain;
+  $("feedback").classList.add("show");
+}
+function hideFeedback(){ $("feedback").classList.remove("show"); }
+
+function afterQuestion(){
+  if (deferIfHelp(afterQuestion)) return;
+  hideFeedback();
+  $("targets").innerHTML = ""; targetEls = [];
+  $("questionBox").classList.add("hidden");
+  if (state.actIndex >= state.activities.length){ finishRound(); return; }
+  /* power-move breaks only in quiz-only mode; labs are the movement in adventure */
+  if (state.modeStyle === "quiz" && state.qAnswered % 3 === 0){ startPowerMove(); return; }
+  nextActivity();
+}
+
+function finishRound(){
+  state.mode = "finished";
+  $("stage").classList.remove("playing");
+  $("questionBox").classList.add("hidden");
+  $("labBox").classList.add("hidden");
+  $("targets").innerHTML = ""; targetEls = [];
+  hideFeedback();
+  var acc = state.qTotal ? Math.round(state.correct/state.qTotal*100) : 100;
+  $("finScore").textContent = state.score;
+  $("finAcc").textContent = state.qTotal ? (state.correct + "/" + state.qTotal) : "—";
+  $("finStreak").textContent = state.bestStreak;
+  $("finLabs").textContent = state.labsDone;
+  $("finTitle").textContent =
+    acc===100 && state.qTotal ? "Perfect round, Hema!" :
+    acc>=80 ? "Outstanding, Hema!" :
+    acc>=60 ? "Great moving, Hema!" :
+    acc>=40 ? "Good effort, Hema!" : "Warm-up done, Hema!";
+  $("finMsg").textContent =
+    state.modeStyle === "lab"
+      ? "You felt speed, angles, percentages, slope and probability with your own body — that is how concepts stick. Raise your right hand to go again."
+      : acc>=80 ? "That speed and accuracy is exactly what NEET rewards. Try the next level up — right hand up to play again."
+      : acc>=50 ? "Strong work. Show a ✌️ victory sign to review the misses, then right hand up to beat your score."
+      : "Every reach makes the maths faster. A ✌️ victory sign shows the working, right hand up plays again.";
+  $("finishOverlay").hidden = false;
+  sndPower(); confetti(); setTimeout(confetti, 350);
+  updateHUD();
+  armDwellButtons();
+}
+
+/* ================= power moves (quiz mode) ================= */
+var MOVES = [
+  {id:"handsUp", icon:"↑↑", title:"Reach for the sky!",
+   text:"Raise BOTH hands high above your head and hold.", hold:900},
+  {id:"star", icon:"★", title:"Star pose!",
+   text:"Arms up and out wide like a star — hold it big!", hold:900},
+  {id:"duck", icon:"↓", title:"Duck down low!",
+   text:"Bend your knees and duck down low — hold it!", hold:900},
+  {id:"side", icon:"↔", title:"Side-to-side reach!",
+   text:"Reach far LEFT, then far RIGHT. Big stretches!", hold:0}
+];
+var pm = {move:null, holdStart:0, stage:0, deadline:0};
+
+function startPowerMove(){
+  state.mode = "power";
+  pm.move = pick(MOVES); pm.holdStart = 0; pm.stage = 0;
+  pm.deadline = performance.now() + 14000;
+  $("pmIcon").textContent = pm.move.icon;
+  $("pmTitle").textContent = pm.move.title;
+  $("pmText").textContent = pm.move.text;
+  $("pmSub").textContent = state.cameraOn
+    ? "Hold the pose to earn +50 bonus points"
+    : "Do the move, then hold your hand over “I did it!” for +50";
+  $("pmFill").style.width = "0%";
+  $("powerOverlay").hidden = false;
+  armDwellButtons();
+  beep(784,.15,"sine",0); beep(1046,.2,"sine",.12);
+}
+function completePowerMove(){
+  if (state.mode !== "power") return;
+  state.powerMoves++; state.score += 50;
+  $("powerOverlay").hidden = true;
+  state.mode = "feedback";
+  sndPower(); confetti(); updateHUD();
+  showFeedback("Power Move complete! +50", true, "Movement break done — blood flowing, brain ready.");
+  setTimeout(function(){ if (deferIfHelp(function(){ hideFeedback(); nextActivity(); })) return; hideFeedback(); nextActivity(); }, 1300);
+}
+function skipPowerMove(){
+  if (state.mode !== "power") return;
+  $("powerOverlay").hidden = true;
+  nextActivity();
+}
+$("pmDoneBtn").addEventListener("click", completePowerMove);
+$("pmSkipBtn").addEventListener("click", skipPowerMove);
+
+function checkPowerMove(now){
+  if (state.mode !== "power" || !posePts || state.helpOpen) return;
+  var st = $("stage").getBoundingClientRect();
+  var p = posePts, ok = false;
+  if (pm.move.id === "handsUp")
+    ok = p.lw && p.rw && p.nose && p.lw.y < p.nose.y - 30 && p.rw.y < p.nose.y - 30;
+  else if (pm.move.id === "star")
+    ok = p.lw && p.rw && p.ls && p.rs &&
+         Math.abs(p.lw.x - p.rw.x) > st.width*0.55 && p.lw.y < p.ls.y && p.rw.y < p.rs.y;
+  else if (pm.move.id === "duck")
+    ok = p.nose && p.nose.y > st.height*0.58;
+  else if (pm.move.id === "side"){
+    var hand = [p.lw, p.rw].filter(Boolean);
+    if (pm.stage === 0 && hand.some(function(h){ return h.x < st.width*0.16; })){
+      pm.stage = 1; $("pmText").textContent = "Got the left! Now reach far RIGHT!";
+      $("pmFill").style.width = "50%"; beep(880,.12);
+    } else if (pm.stage === 1 && hand.some(function(h){ return h.x > st.width*0.84; })){
+      completePowerMove(); return;
+    }
+    return;
+  }
+  if (ok){
+    if (!pm.holdStart) pm.holdStart = now;
+    var frac = Math.min(1, (now - pm.holdStart)/pm.move.hold);
+    $("pmFill").style.width = (frac*100) + "%";
+    if (frac >= 1) completePowerMove();
+  } else {
+    pm.holdStart = 0;
+    $("pmFill").style.width = "0%";
+  }
+}
+
+
+/* ================= concept labs =================
+   Animated, movement-first lessons. The body IS the variable:
+   run faster -> more speed; arm angle -> degrees; hand height ->
+   percentage / slope. No questions here, just doing + seeing.   */
+var lab = null;
+var TRIG_FACTS = {
+  "30":"sin 30° = 1/2, cos 30° = √3/2",
+  "45":"sin 45° = cos 45° = 1/√2",
+  "60":"sin 60° = √3/2, cos 60° = 1/2",
+  "90":"sin 90° = 1, cos 90° = 0"
+};
+var FRAC_FACTS = { "25":"25% = 1/4", "50":"50% = 1/2", "75":"75% = 3/4",
+                   "20":"20% = 1/5", "40":"40% = 2/5", "60":"60% = 3/5", "80":"80% = 4/5" };
+
+function startLab(type){
+  $("questionBox").classList.add("hidden");
+  $("targets").innerHTML = ""; targetEls = [];
+  var now = performance.now();
+  lab = { type:type, phase:"intro", phaseStart:now, deadline:now+4200, phaseDur:4200,
+          ti:0, targets:[], value:0, holdStart:0, targetsDone:0,
+          distance:0, speedNow:0, intensity:0, graph:[], activeStart:0,
+          runPhase:0, score:0, takeaway:"",
+          rolls:0, counts:[0,0,0,0,0,0], dieFace:6, dieAnimUntil:0, lastRollAt:0,
+          spins:0, spinCounts:[0,0,0], wheelAngle:0, wheelVel:0, spinning:false,
+          lastSector:-1, swingSide:0, swingAt:0 };
+  if (type === "angle"){
+    var pool = state.level === 0 ? [30,45,60] : [30,45,60,90];
+    lab.targets = shuffle(pool).slice(0,2);
+  } else if (type === "fill"){
+    lab.targets = shuffle(state.level === 0 ? [25,50,75] : [20,40,60,75,80]).slice(0,2);
+  } else if (type === "slope"){
+    var slopes = [{s:0.5,label:"1/2",rise:1,run:2},{s:1,label:"1",rise:1,run:1},
+                  {s:1.5,label:"3/2",rise:3,run:2},{s:2,label:"2",rise:2,run:1}];
+    lab.targets = shuffle(state.level === 0 ? slopes.slice(0,2) : slopes).slice(0,2);
+  }
+  state.mode = "labIntro";
+  $("labBox").classList.remove("hidden");
+  setLabBanner();
+  beep(587,.14,"sine",0); beep(880,.18,"sine",.11);
+  updateHUD();
+}
+
+function setLabBanner(){
+  var t = $("labTopic"), title = $("labTitle"), text = $("labText"), read = $("labReadout");
+  $("labHoldFill").style.width = "0%";
+  document.querySelector("#labBox .holdtrack").style.display =
+    (lab.phase === "active" && ["speed","dice","spinner"].indexOf(lab.type) === -1) ? "" : "none";
+  if (!lab) return;
+  if (lab.phase === "done"){
+    t.textContent = "Concept Lab · takeaway";
+    title.textContent = "+" + lab.score + " points";
+    text.innerHTML = lab.takeaway;
+    read.textContent = "";
+    return;
+  }
+  if (lab.type === "speed"){
+    t.textContent = "Concept Lab · Speed = distance ÷ time";
+    if (lab.phase === "intro"){
+      title.textContent = "Speed Lab";
+      text.innerHTML = "Watch the two runners: in the <b>same time</b>, the faster one covers <b>more distance</b>. That is all speed means — <b>speed = distance ÷ time</b>. Get ready to run in place!";
+      read.textContent = "";
+    } else {
+      title.textContent = "RUN! Reach 60 m";
+      text.textContent = state.cameraOn
+        ? "Run in place and pump your arms — your movement drives the runner. Faster body, faster runner!"
+        : "Wiggle the mouse fast, side to side — your movement drives the runner!";
+    }
+  } else if (lab.type === "angle"){
+    t.textContent = "Concept Lab · Angles & trig";
+    if (lab.phase === "intro"){
+      title.textContent = "Angle Arm";
+      text.innerHTML = "Your arm is the hand of a protractor: straight out sideways is <b>0°</b>, straight up is <b>90°</b>. NEET physics lives at 30°, 45° and 60° — feel them in your shoulder.";
+      read.textContent = "";
+    } else {
+      title.textContent = "Raise one arm to " + lab.targets[lab.ti] + "°";
+      text.textContent = state.cameraOn
+        ? "Lift one arm out to the side and up until it matches the dashed line. Hold steady!"
+        : "Move the mouse until the line matches the dashed target. Hold steady!";
+    }
+  } else if (lab.type === "fill"){
+    t.textContent = "Concept Lab · Percentages";
+    if (lab.phase === "intro"){
+      title.textContent = "Fill the Tank";
+      text.innerHTML = "Percent means <b>parts out of 100</b>. Half full is 50%, three-quarters full is 75% — the same tank, two languages: fractions and percents.";
+      read.textContent = "";
+    } else {
+      title.textContent = "Fill the tank to " + lab.targets[lab.ti] + "%";
+      text.textContent = state.cameraOn
+        ? "Raise a hand to fill, lower it to drain. Match the dashed line and hold!"
+        : "Move the mouse up to fill, down to drain. Match the dashed line and hold!";
+    }
+  } else if (lab.type === "slope"){
+    t.textContent = "Concept Lab · Slope = rise ÷ run";
+    if (lab.phase === "intro"){
+      title.textContent = "Slope Ramp";
+      text.innerHTML = "<b>Slope = rise ÷ run</b> — how much you climb for each step across. A steeper ramp has a bigger slope, and the ball rolls faster. Graph slopes in physics work exactly like this.";
+      read.textContent = "";
+    } else {
+      var tg = lab.targets[lab.ti];
+      title.textContent = "Tilt the ramp to slope " + tg.label;
+      text.textContent = (state.cameraOn ? "Raise a hand to steepen the ramp, lower it to flatten. " : "Move the mouse up to steepen, down to flatten. ")
+        + "Target: rise " + tg.rise + " for every run " + tg.run + ". Hold it there!";
+    }
+  } else if (lab.type === "dice"){
+    t.textContent = "Concept Lab · Probability = favourable ÷ total";
+    if (lab.phase === "intro"){
+      title.textContent = "Chance Lab · Dice";
+      text.innerHTML = "A fair die has 6 faces, so every number has probability <b>1 out of 6</b>. But in a few rolls luck rules — six might land three times, or never. Roll <b>lots</b> of times and watch the bars even out toward the dashed line.";
+      read.textContent = "";
+    } else {
+      title.textContent = "Roll the die 24 times!";
+      text.textContent = state.cameraOn
+        ? "Jump, wave both arms, or run in place — every big movement rolls the die. Keep moving!"
+        : "Wiggle the mouse fast, side to side — every big wiggle rolls the die!";
+    }
+  } else if (lab.type === "spinner"){
+    t.textContent = "Concept Lab · Probability = favourable ÷ total";
+    if (lab.phase === "intro"){
+      title.textContent = "Chance Lab · Spinner";
+      text.innerHTML = "Red covers <b>half</b> the wheel, blue a <b>third</b>, green a <b>sixth</b> — so P(red) = 1/2, P(blue) = 1/3, P(green) = 1/6. <b>Bigger sector, bigger probability.</b> Get ready to swing your arm!";
+      read.textContent = "";
+    } else {
+      title.textContent = "Spin the wheel 12 times!";
+      text.textContent = state.cameraOn
+        ? "Swing one arm across your body — far left to far right, or back again — to spin. Watch the tally chase the expected counts!"
+        : "Sweep the mouse far left to far right, or back again, to spin the wheel!";
+    }
+  }
+}
+
+function labTargetValue(){
+  if (lab.type === "angle") return lab.targets[lab.ti];
+  if (lab.type === "fill") return lab.targets[lab.ti];
+  if (lab.type === "slope") return lab.targets[lab.ti].s;
+  return 0;
+}
+function labTolerance(){
+  return lab.type === "angle" ? 6 : lab.type === "fill" ? 5 : 0.13;
+}
+
+/* read the body's variable for the current lab; null = no input yet */
+function readLabInput(w, h){
+  if (lab.type === "angle"){
+    if (posePts && posePts.rs && posePts.rw && posePts.rw.score > 0.3){
+      var cands = [];
+      var dx = posePts.rw.x - posePts.rs.x, dy = posePts.rw.y - posePts.rs.y;
+      if (Math.hypot(dx,dy) > 40) cands.push(Math.atan2(-dy, dx) * 180/Math.PI);
+      if (posePts.ls && posePts.lw && posePts.lw.score > 0.3){
+        var dx2 = posePts.lw.x - posePts.ls.x, dy2 = posePts.lw.y - posePts.ls.y;
+        if (Math.hypot(dx2,dy2) > 40) cands.push(Math.atan2(-dy2, -dx2) * 180/Math.PI);
+      }
+      if (cands.length) return clamp(Math.max.apply(null, cands), 0, 95);
+    }
+    if (points.M.visible) return clamp(Math.atan2(h*0.72 - points.M.y, points.M.x - w*0.34) * 180/Math.PI, 0, 95);
+    return null;
+  }
+  /* fill & slope: highest hand wins */
+  var handY = null;
+  if (posePts){
+    [posePts.lw, posePts.rw].forEach(function(p){
+      if (p && p.score > 0.3) handY = handY === null ? p.y : Math.min(handY, p.y);
+    });
+  }
+  if (handY === null && points.M.visible) handY = points.M.y;
+  if (handY === null) return null;
+  if (lab.type === "fill") return clamp((h*0.88 - handY) / (h*0.62) * 100, 0, 100);
+  if (lab.type === "slope") return clamp((h*0.86 - handY) / (h*0.52) * 2.2, 0, 2.2);
+  return null;
+}
+
+/* body-movement intensity for the speed lab */
+var prevPoseSample = null, prevMouseSample = null;
+function movementIntensity(now, w){
+  var inst = 0;
+  if (posePts && posePts._all){
+    var idx = [0,9,10,15,16], pts = [];
+    idx.forEach(function(i){
+      var p = posePts._all[i];
+      if (p && p.score > 0.3) pts.push({i:i, x:p.x, y:p.y});
+    });
+    if (prevPoseSample && now > prevPoseSample.t && pts.length){
+      var sum = 0, n = 0;
+      pts.forEach(function(p){
+        var q = prevPoseSample.map[p.i];
+        if (q){ sum += Math.hypot(p.x-q.x, p.y-q.y); n++; }
+      });
+      if (n) inst = (sum/n) / ((now - prevPoseSample.t)/1000) / w; /* widths per second */
+    }
+    var map = {}; pts.forEach(function(p){ map[p.i] = p; });
+    prevPoseSample = {t:now, map:map};
+  } else if (points.M.visible){
+    if (prevMouseSample && now > prevMouseSample.t){
+      inst = Math.hypot(points.M.x-prevMouseSample.x, points.M.y-prevMouseSample.y)
+             / ((now - prevMouseSample.t)/1000) / w;
+    }
+    prevMouseSample = {t:now, x:points.M.x, y:points.M.y};
+  }
+  return inst;
+}
+
+function updateLab(now, dt, w, h){
+  if (!lab || state.helpOpen) return;
+  if (lab.phase === "intro"){
+    if (now >= lab.deadline){
+      lab.phase = "active"; lab.phaseStart = now; lab.activeStart = now;
+      lab.phaseDur = lab.type === "speed" ? 18000
+        : (lab.type === "dice" || lab.type === "spinner") ? 60000 : 45000;
+      lab.deadline = now + lab.phaseDur;
+      state.mode = "lab";
+      prevPoseSample = null; prevMouseSample = null;
+      setLabBanner(); beep(1046,.18);
+    }
+    return;
+  }
+  if (lab.phase === "done"){
+    if (now >= lab.deadline){
+      lab = null;
+      $("labBox").classList.add("hidden");
+      nextActivity();
+    }
+    return;
+  }
+  /* active */
+  if (lab.type === "speed"){
+    var inst = movementIntensity(now, w);
+    lab.intensity += (inst - lab.intensity) * 0.12;
+    var target = clamp((lab.intensity - 0.12) * 7.5, 0, 12);
+    lab.speedNow += (target - lab.speedNow) * 0.08;
+    lab.distance += lab.speedNow * dt;
+    lab.runPhase += lab.speedNow * dt * 2.4;
+    var elapsed = (now - lab.activeStart)/1000;
+    if (!lab.graph.length || elapsed - lab.graph[lab.graph.length-1][0] > 0.25)
+      lab.graph.push([elapsed, lab.distance]);
+    var avg = elapsed > 0.5 ? lab.distance/elapsed : 0;
+    $("labReadout").textContent =
+      fmt(Math.round(lab.distance*10)/10) + " m in " + fmt(Math.round(elapsed*10)/10) + " s"
+      + "  →  speed = " + fmt(Math.round(lab.distance*10)/10) + " ÷ " + fmt(Math.round(elapsed*10)/10)
+      + " = " + fmt(Math.round(avg*10)/10) + " m/s";
+    if (lab.distance >= 60 || now >= lab.deadline) finishLab(now);
+    return;
+  }
+  if (lab.type === "dice"){
+    var inst2 = movementIntensity(now, w);
+    lab.intensity += (inst2 - lab.intensity) * 0.3;
+    if (lab.rolls < 24 && now - lab.lastRollAt > 750 && now >= lab.dieAnimUntil
+        && lab.intensity > 0.5){
+      lab.dieFace = ri(1,6);
+      lab.counts[lab.dieFace - 1]++;
+      lab.rolls++;
+      lab.lastRollAt = now;
+      lab.dieAnimUntil = now + 550;
+      beep(440 + lab.dieFace*70, .12, "triangle");
+      if (lab.dieFace === 6) confetti();
+    }
+    var sixPct = lab.rolls ? Math.round(lab.counts[5]/lab.rolls*100) : 0;
+    $("labReadout").textContent = "Rolls: " + lab.rolls + "/24"
+      + (lab.rolls ? " · six landed " + lab.counts[5] + "× → experimental P(6) = "
+          + lab.counts[5] + "/" + lab.rolls + " = " + sixPct + "% · theory 1/6 ≈ 17%"
+        : " · move big to roll!");
+    if (lab.rolls >= 24 && now >= lab.dieAnimUntil + 500) finishLab(now);
+    else if (now >= lab.deadline) finishLab(now);
+    return;
+  }
+  if (lab.type === "spinner"){
+    if (lab.spinning){
+      lab.wheelAngle += lab.wheelVel * dt;
+      lab.wheelVel *= Math.pow(0.16, dt);
+      if (Math.abs(lab.wheelVel) < 0.7){
+        lab.spinning = false; lab.wheelVel = 0;
+        var local = (((-90 - lab.wheelAngle*180/Math.PI) % 360) + 360) % 360;
+        lab.lastSector = local < 180 ? 0 : local < 300 ? 1 : 2;
+        lab.spinCounts[lab.lastSector]++;
+        lab.spins++;
+        lab.lastSpinAt = now;
+        beep([523,659,784][lab.lastSector], .18, "sine");
+        if (lab.lastSector === 2) confetti(); /* green is the rare one */
+      }
+    } else if (lab.spins < 12){
+      var pt = points.R.visible ? points.R : points.L.visible ? points.L
+             : points.M.visible ? points.M : null;
+      if (pt){
+        var side = pt.x < w*0.32 ? -1 : pt.x > w*0.68 ? 1 : 0;
+        if (side !== 0 && lab.swingSide === -side){
+          var swingMs = now - lab.swingAt;
+          var power = clamp(1.15 - swingMs/1400, 0.25, 1);
+          /* wide, partly random velocity so total rotation spans more
+             than a full turn and landings match the sector sizes */
+          lab.wheelVel = (10 + power*8 + Math.random()*10) * side;
+          lab.spinning = true;
+          lab.swingSide = side; lab.swingAt = now;
+          beep(392,.1,"triangle");
+        } else if (side !== 0 && lab.swingSide !== side){
+          lab.swingSide = side; lab.swingAt = now;
+        }
+      }
+    }
+    var names = ["Red","Blue","Green"], expect = [lab.spins/2, lab.spins/3, lab.spins/6];
+    $("labReadout").textContent = "Spins: " + lab.spins + "/12"
+      + (lab.lastSector >= 0 && !lab.spinning ? " · landed " + names[lab.lastSector] + "!" : "")
+      + " · " + names.map(function(n,i){
+          return n + " " + lab.spinCounts[i] + " (expect ~" + fmt(Math.round(expect[i]*10)/10) + ")";
+        }).join(" · ");
+    if (lab.spins >= 12 && !lab.spinning && now - (lab.lastSpinAt||0) > 1100) finishLab(now);
+    else if (now >= lab.deadline && !lab.spinning) finishLab(now);
+    return;
+  }
+  var v = readLabInput(w, h);
+  if (v !== null) lab.value += (v - lab.value) * 0.35;
+  var tg = labTargetValue(), tol = labTolerance();
+  var within = Math.abs(lab.value - tg) <= tol;
+  if (lab.type === "angle")
+    $("labReadout").textContent = "Your arm: " + Math.round(lab.value) + "° · target " + tg + "°"
+      + (within ? " — hold steady!" : lab.value < tg ? " — lift a little more" : " — lower a little");
+  else if (lab.type === "fill")
+    $("labReadout").textContent = "Tank: " + Math.round(lab.value) + "% · target " + tg + "%"
+      + (within ? " — hold steady!" : lab.value < tg ? " — raise your hand" : " — lower your hand");
+  else
+    $("labReadout").textContent = "Slope: " + fmt(Math.round(lab.value*100)/100) + " · target " + lab.targets[lab.ti].label
+      + (within ? " — hold steady!" : lab.value < tg ? " — steepen it" : " — flatten it");
+
+  if (within){
+    if (!lab.holdStart) lab.holdStart = now;
+    var frac = clamp((now - lab.holdStart)/1400, 0, 1);
+    $("labHoldFill").style.width = (frac*100) + "%";
+    if (frac >= 1){
+      lab.targetsDone++; lab.holdStart = 0;
+      $("labHoldFill").style.width = "0%";
+      sndGood(); confetti();
+      if (lab.ti + 1 < lab.targets.length){
+        lab.ti++; setLabBanner();
+        showFeedback("Locked it in!", true,
+          lab.type === "angle" ? TRIG_FACTS[String(tg)] + " — remember how that angle feels."
+          : lab.type === "fill" ? (FRAC_FACTS[String(tg)] || tg + "%") + " of the tank. Same amount, two names."
+          : "Rise " + lab.targets[lab.ti-1].rise + " over run " + lab.targets[lab.ti-1].run + " — that steepness IS the number " + lab.targets[lab.ti-1].label + ".");
+        setTimeout(hideFeedback, 2400);
+      } else finishLab(now);
+    }
+  } else {
+    lab.holdStart = 0;
+    $("labHoldFill").style.width = "0%";
+  }
+  if (lab && lab.phase === "active" && now >= lab.deadline) finishLab(now);
+}
+
+function finishLab(now){
+  if (!lab || lab.phase === "done") return;
+  lab.phase = "done"; lab.phaseStart = now;
+  lab.phaseDur = 4200; lab.deadline = now + lab.phaseDur;
+  state.mode = "labDone";
+  state.labsDone++;
+  if (lab.type === "speed"){
+    var elapsed = Math.max(0.1, (now - lab.activeStart)/1000);
+    var dist = Math.min(lab.distance, 60);
+    var avg = dist/elapsed;
+    lab.score = Math.round(clamp(dist/60, 0, 1) * 150);
+    lab.takeaway = "You covered <b>" + fmt(Math.round(dist*10)/10) + " m in " + fmt(Math.round(elapsed*10)/10)
+      + " s</b>, so your average speed was <b>" + dist.toFixed(1) + " ÷ " + elapsed.toFixed(1) + " = "
+      + avg.toFixed(1) + " m/s</b>. On the distance–time graph, a faster runner makes a <b>steeper line</b> — slope and speed are the same idea.";
+  } else if (lab.type === "angle"){
+    lab.score = lab.targetsDone * 75;
+    lab.takeaway = "Your shoulder now knows " + lab.targets.join("° and ") + "°. "
+      + lab.targets.map(function(a){ return TRIG_FACTS[String(a)]; }).join("; ")
+      + ". In NEET physics, splitting a force into parts starts with exactly these angles.";
+  } else if (lab.type === "fill"){
+    lab.score = lab.targetsDone * 75;
+    lab.takeaway = lab.targets.map(function(p){ return FRAC_FACTS[String(p)] || (p + "%"); }).join(", ")
+      + ". Percent is just a fraction with denominator 100 — concentration, efficiency and error questions all use it.";
+  } else if (lab.type === "dice"){
+    lab.score = Math.round(clamp(lab.rolls/24, 0, 1) * 150);
+    var sixes = lab.counts[5];
+    lab.takeaway = lab.rolls === 0
+      ? "No rolls this time — jump, wave or run in place and every big movement rolls the die. Remember: P(each face) = <b>1/6</b>, and <b>more trials</b> make experimental probability settle near the theoretical value."
+      : "You rolled <b>" + lab.rolls + " times</b> and six landed <b>" + sixes
+      + " times</b>, so your experimental P(6) = " + sixes + "/" + lab.rolls + " = <b>"
+      + (lab.rolls ? Math.round(sixes/lab.rolls*100) : 0) + "%</b>. Theory says <b>1/6 ≈ 17%</b>. "
+      + "The more trials you do, the closer experimental probability settles to the theoretical value — "
+      + "and P(event) is always <b>favourable outcomes ÷ total outcomes</b>.";
+  } else if (lab.type === "spinner"){
+    lab.score = Math.round(clamp(lab.spins/12, 0, 1) * 150);
+    lab.takeaway = lab.spins === 0
+      ? "No spins this time — swing one arm far left to far right to spin. Red owns <b>half the wheel</b>, so P(red) = 1/2, P(blue) = 1/3, P(green) = 1/6."
+      : "In <b>" + lab.spins + " spins</b>: red landed <b>" + lab.spinCounts[0]
+      + "</b> (expected ~" + fmt(Math.round(lab.spins/2*10)/10) + "), blue <b>" + lab.spinCounts[1]
+      + "</b> (expected ~" + fmt(Math.round(lab.spins/3*10)/10) + "), green <b>" + lab.spinCounts[2]
+      + "</b> (expected ~" + fmt(Math.round(lab.spins/6*10)/10) + "). Red wins most because it owns "
+      + "<b>half the wheel</b>: P(red) = 1/2, P(blue) = 1/3, P(green) = 1/6.";
+  } else {
+    lab.score = lab.targetsDone * 75;
+    lab.takeaway = "Slope = <b>rise ÷ run</b>. On a distance–time graph that slope is <b>velocity</b>; on a voltage–current graph it is <b>resistance</b>. Same ramp, different labels.";
+  }
+  state.score += lab.score;
+  sndPower(); confetti();
+  setLabBanner(); updateHUD();
+}
+
+/* ---------- lab scene drawing ---------- */
+function rr(x,y,w,h,r){
+  ctx.beginPath();
+  ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r);
+  ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath();
+}
+function drawRunner(x, y, scale, phase, color, alpha){
+  ctx.save(); ctx.globalAlpha = alpha; ctx.strokeStyle = color; ctx.fillStyle = color;
+  ctx.lineWidth = 5*scale; ctx.lineCap = "round";
+  var hipY = y - 34*scale, shY = y - 62*scale;
+  var s1 = Math.sin(phase), s2 = Math.sin(phase + Math.PI);
+  ctx.beginPath(); ctx.arc(x + 4*scale, shY - 14*scale, 9*scale, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(x, hipY); ctx.lineTo(x + 3*scale, shY); ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(x, hipY); ctx.lineTo(x + s1*20*scale, y - 16*scale); ctx.lineTo(x + s1*26*scale, y);
+  ctx.moveTo(x, hipY); ctx.lineTo(x + s2*20*scale, y - 16*scale); ctx.lineTo(x + s2*26*scale, y);
+  ctx.moveTo(x + 3*scale, shY); ctx.lineTo(x + s2*18*scale, shY + 22*scale);
+  ctx.moveTo(x + 3*scale, shY); ctx.lineTo(x + s1*18*scale, shY + 22*scale);
+  ctx.stroke(); ctx.restore();
+}
+
+function drawLab(now, w, h){
+  if (!lab) return;
+  var t = (now - lab.phaseStart)/1000;
+  ctx.save();
+  ctx.font = "900 15px Nunito, sans-serif";
+  if (lab.type === "speed") drawSpeedLab(now, w, h, t);
+  else if (lab.type === "angle") drawAngleLab(now, w, h, t);
+  else if (lab.type === "fill") drawFillLab(now, w, h, t);
+  else if (lab.type === "slope") drawSlopeLab(now, w, h, t);
+  else if (lab.type === "dice") drawDiceLab(now, w, h, t);
+  else if (lab.type === "spinner") drawSpinnerLab(now, w, h, t);
+  ctx.restore();
+}
+
+function drawSpeedLab(now, w, h, t){
+  var trackY = h*0.80, runnerX = w*0.20, pxPerM = w/72;
+  /* track */
+  ctx.fillStyle = "rgba(13,17,40,.55)";
+  ctx.fillRect(0, trackY, w, h - trackY);
+  ctx.strokeStyle = "rgba(255,255,255,.85)"; ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.moveTo(0, trackY); ctx.lineTo(w, trackY); ctx.stroke();
+  if (lab.phase === "intro"){
+    var loop = (t % 4) / 4;
+    drawRunner(w*0.12 + loop*w*0.3, trackY, 1.15, t*7, "#9aa2cf", 0.9);
+    drawRunner(w*0.12 + loop*w*0.62, trackY, 1.15, t*13, "#a8e063", 1);
+    ctx.fillStyle = "#c6cbf0"; ctx.textAlign = "left";
+    ctx.fillText("slow: 12 m in 4 s = 3 m/s", w*0.12 + loop*w*0.3 - 30, trackY + 34);
+    ctx.fillStyle = "#a8e063";
+    ctx.fillText("fast: 24 m in 4 s = 6 m/s", w*0.12 + loop*w*0.62 - 30, trackY + 58);
+    ctx.fillStyle = "#fff"; ctx.font = "800 22px 'Baloo 2', Nunito, sans-serif"; ctx.textAlign = "center";
+    ctx.fillText("speed = distance ÷ time", w/2, h*0.52);
+    return;
+  }
+  /* distance markers scroll past */
+  ctx.textAlign = "center";
+  for (var m = 0; m <= 60; m += 10){
+    var x = runnerX + (m - lab.distance) * pxPerM;
+    if (x < -40 || x > w + 40) continue;
+    ctx.strokeStyle = m === 60 ? "#ffd166" : "rgba(255,255,255,.5)";
+    ctx.lineWidth = m === 60 ? 5 : 3;
+    ctx.beginPath(); ctx.moveTo(x, trackY); ctx.lineTo(x, trackY - (m === 60 ? 120 : 44)); ctx.stroke();
+    ctx.fillStyle = m === 60 ? "#ffd166" : "#c6cbf0";
+    ctx.fillText(m === 60 ? "FINISH 60 m" : m + " m", x, trackY + 26);
+  }
+  /* ghost: steady 3 m/s walker */
+  var elapsed = lab.phase === "done" ? (lab.deadline - 4200 - lab.activeStart)/1000 : (now - lab.activeStart)/1000;
+  var ghostDist = Math.min(3 * Math.max(elapsed,0), 60);
+  var ghostX = runnerX + (ghostDist - lab.distance) * pxPerM;
+  if (ghostX > -60 && ghostX < w + 60){
+    drawRunner(ghostX, trackY, 1.05, now/160, "#9aa2cf", 0.75);
+    ctx.fillStyle = "#c6cbf0"; ctx.fillText("walker 3 m/s", ghostX, trackY - 104);
+  }
+  drawRunner(runnerX, trackY, 1.3, lab.runPhase, "#a8e063", 1);
+  ctx.fillStyle = "#fff"; ctx.font = "800 20px 'Baloo 2', Nunito, sans-serif";
+  ctx.fillText("you: " + lab.speedNow.toFixed(1) + " m/s", runnerX, trackY - 122);
+  /* distance-time graph, bottom-left */
+  var gx = 18, gy = h - 196, gw = Math.min(280, w*0.3), gh = 150;
+  if (w > 700){
+    ctx.fillStyle = "rgba(13,17,40,.82)"; rr(gx, gy, gw, gh, 14); ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,.25)"; ctx.lineWidth = 1.5; rr(gx, gy, gw, gh, 14); ctx.stroke();
+    ctx.fillStyle = "#c6cbf0"; ctx.font = "900 13px Nunito, sans-serif"; ctx.textAlign = "left";
+    ctx.fillText("distance–time graph (steeper = faster)", gx + 12, gy + 20);
+    var ax = gx + 34, ay = gy + gh - 26, aw = gw - 48, ah = gh - 56;
+    ctx.strokeStyle = "rgba(255,255,255,.6)"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(ax, ay - ah); ctx.lineTo(ax, ay); ctx.lineTo(ax + aw, ay); ctx.stroke();
+    ctx.fillText("60m", gx + 4, ay - ah + 4); ctx.fillText("time →", ax + aw - 44, ay + 18);
+    if (lab.graph.length > 1){
+      ctx.strokeStyle = "#35d0e6"; ctx.lineWidth = 3.5; ctx.beginPath();
+      lab.graph.forEach(function(pt, i){
+        var px = ax + clamp(pt[0]/18, 0, 1) * aw;
+        var py = ay - clamp(pt[1]/60, 0, 1) * ah;
+        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      });
+      ctx.stroke();
+    }
+  }
+}
+
+function drawAngleLab(now, w, h, t){
+  var vx = w*0.38, vy = h*0.74, R = Math.min(w*0.6, h*0.44);
+  var shown = lab.phase === "intro" ? 45 + 40*Math.sin(t*1.4) : lab.value;
+  /* protractor */
+  ctx.fillStyle = "rgba(13,17,40,.5)";
+  ctx.beginPath(); ctx.moveTo(vx, vy); ctx.arc(vx, vy, R, Math.PI, 0); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,.55)"; ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.arc(vx, vy, R, Math.PI, 0); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(vx - R, vy); ctx.lineTo(vx + R, vy); ctx.stroke();
+  ctx.textAlign = "center"; ctx.fillStyle = "#c6cbf0";
+  [0,30,45,60,90].forEach(function(a){
+    var rad = a * Math.PI/180;
+    var x1 = vx + Math.cos(rad)*(R-14), y1 = vy - Math.sin(rad)*(R-14);
+    var x2 = vx + Math.cos(rad)*R, y2 = vy - Math.sin(rad)*R;
+    ctx.strokeStyle = "rgba(255,255,255,.7)"; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    ctx.fillText(a + "°", vx + Math.cos(rad)*(R+26), vy - Math.sin(rad)*(R+26) + 5);
+  });
+  if (lab.phase !== "intro"){
+    var tg = lab.targets[lab.ti] * Math.PI/180;
+    ctx.strokeStyle = "#ffd166"; ctx.lineWidth = 4; ctx.setLineDash([10,8]);
+    ctx.beginPath(); ctx.moveTo(vx, vy);
+    ctx.lineTo(vx + Math.cos(tg)*R, vy - Math.sin(tg)*R); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  var rad2 = shown * Math.PI/180;
+  ctx.strokeStyle = "#35d0e6"; ctx.lineWidth = 9; ctx.lineCap = "round";
+  ctx.beginPath(); ctx.moveTo(vx, vy);
+  ctx.lineTo(vx + Math.cos(rad2)*R*0.92, vy - Math.sin(rad2)*R*0.92); ctx.stroke();
+  ctx.fillStyle = "#fff";
+  ctx.beginPath(); ctx.arc(vx + Math.cos(rad2)*R*0.92, vy - Math.sin(rad2)*R*0.92, 13, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(vx, vy, 9, 0, Math.PI*2); ctx.fill();
+  /* angle arc + label */
+  ctx.strokeStyle = "#a8e063"; ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.arc(vx, vy, R*0.34, -rad2, 0); ctx.stroke();
+  ctx.fillStyle = "#a8e063"; ctx.font = "800 30px 'Baloo 2', Nunito, sans-serif";
+  ctx.fillText(Math.round(shown) + "°", vx + Math.cos(rad2/2)*R*0.48, vy - Math.sin(rad2/2)*R*0.48 + 10);
+}
+
+function drawFillLab(now, w, h, t){
+  var tw = Math.min(360, w*0.4), tx = w/2 - tw/2, ty = h*0.36, th = h*0.52;
+  var shown = lab.phase === "intro" ? 50 + 38*Math.sin(t*1.3) : lab.value;
+  ctx.fillStyle = "rgba(13,17,40,.6)"; rr(tx, ty, tw, th, 18); ctx.fill();
+  /* liquid with animated wave */
+  var levelY = ty + th * (1 - shown/100);
+  ctx.save(); rr(tx, ty, tw, th, 18); ctx.clip();
+  var grad = ctx.createLinearGradient(0, levelY, 0, ty + th);
+  grad.addColorStop(0, "rgba(53,208,230,.95)"); grad.addColorStop(1, "rgba(47,120,220,.95)");
+  ctx.fillStyle = grad;
+  ctx.beginPath(); ctx.moveTo(tx, ty + th);
+  for (var x = tx; x <= tx + tw; x += 8)
+    ctx.lineTo(x, levelY + Math.sin(x/34 + now/280) * 5);
+  ctx.lineTo(tx + tw, ty + th); ctx.closePath(); ctx.fill();
+  ctx.restore();
+  ctx.strokeStyle = "rgba(255,255,255,.85)"; ctx.lineWidth = 4; rr(tx, ty, tw, th, 18); ctx.stroke();
+  /* gridlines */
+  ctx.textAlign = "left";
+  [25,50,75].forEach(function(p){
+    var y = ty + th * (1 - p/100);
+    ctx.strokeStyle = "rgba(255,255,255,.35)"; ctx.lineWidth = 2; ctx.setLineDash([6,6]);
+    ctx.beginPath(); ctx.moveTo(tx, y); ctx.lineTo(tx + tw, y); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = "#c6cbf0"; ctx.fillText(p + "%", tx + tw + 12, y + 5);
+  });
+  if (lab.phase !== "intro"){
+    var tg = lab.targets[lab.ti], y2 = ty + th * (1 - tg/100);
+    ctx.strokeStyle = "#ffd166"; ctx.lineWidth = 5; ctx.setLineDash([12,8]);
+    ctx.beginPath(); ctx.moveTo(tx - 26, y2); ctx.lineTo(tx + tw + 26, y2); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = "#ffd166"; ctx.font = "800 20px 'Baloo 2', Nunito, sans-serif";
+    ctx.fillText("target " + tg + "%", tx + tw + 34, y2 + 7);
+  }
+  ctx.fillStyle = "#fff"; ctx.font = "800 44px 'Baloo 2', Nunito, sans-serif"; ctx.textAlign = "center";
+  ctx.fillText(Math.round(shown) + "%", w/2, ty + th/2 + 16);
+  ctx.font = "900 15px Nunito, sans-serif"; ctx.fillStyle = "#c6cbf0";
+  ctx.fillText("parts out of 100", w/2, ty + th + 30);
+}
+
+function drawSlopeLab(now, w, h, t){
+  var bx = w*0.14, by = h*0.86, runPx = Math.min(w*0.54, 680), scale = 0.34;
+  var shown = lab.phase === "intro" ? 1 + 0.85*Math.sin(t*1.2) : lab.value;
+  function rampY(slope, x){ return by - slope * (x - bx) * scale; }
+  /* ground */
+  ctx.strokeStyle = "rgba(255,255,255,.6)"; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(0, by); ctx.lineTo(w, by); ctx.stroke();
+  if (lab.phase !== "intro"){
+    var tg = lab.targets[lab.ti].s;
+    ctx.strokeStyle = "#ffd166"; ctx.lineWidth = 4; ctx.setLineDash([12,9]);
+    ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx + runPx, rampY(tg, bx + runPx)); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = "#ffd166"; ctx.textAlign = "left";
+    ctx.fillText("target slope " + lab.targets[lab.ti].label, bx + runPx + 16, rampY(tg, bx + runPx) + 5);
+  }
+  /* rise/run triangle */
+  var topX = bx + runPx, topY = rampY(shown, topX);
+  ctx.strokeStyle = "rgba(255,255,255,.55)"; ctx.lineWidth = 2.5; ctx.setLineDash([7,7]);
+  ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(topX, by); ctx.lineTo(topX, topY); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = "#c6cbf0"; ctx.textAlign = "center";
+  ctx.fillText("run →", bx + runPx/2, by + 26);
+  ctx.save(); ctx.translate(topX + 24, (by + topY)/2); ctx.rotate(-Math.PI/2);
+  ctx.fillText("rise ↑", 0, 0); ctx.restore();
+  /* ramp */
+  ctx.strokeStyle = "#35d0e6"; ctx.lineWidth = 10; ctx.lineCap = "round";
+  ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(topX, topY); ctx.stroke();
+  /* ball rolls down, faster on steeper slope */
+  var cyc = ((now/1000) * (0.12 + shown*0.16)) % 1;
+  var ballX = topX - cyc * runPx;
+  var ballY = rampY(shown, ballX) - 17;
+  var bgrad = ctx.createRadialGradient(ballX - 6, ballY - 6, 3, ballX, ballY, 18);
+  bgrad.addColorStop(0, "#ffe9b8"); bgrad.addColorStop(1, "#ff8a3d");
+  ctx.fillStyle = bgrad;
+  ctx.beginPath(); ctx.arc(ballX, ballY, 17, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = "#a8e063"; ctx.font = "800 28px 'Baloo 2', Nunito, sans-serif"; ctx.textAlign = "left";
+  ctx.fillText("slope = " + fmt(Math.round(shown*100)/100), bx, Math.max(topY - 34, h*0.3));
+}
+
+var PIPS = {1:[[0,0]],2:[[-1,-1],[1,1]],3:[[-1,-1],[0,0],[1,1]],
+            4:[[-1,-1],[1,-1],[-1,1],[1,1]],5:[[-1,-1],[1,-1],[0,0],[-1,1],[1,1]],
+            6:[[-1,-1],[1,-1],[-1,0],[1,0],[-1,1],[1,1]]};
+function drawDiceLab(now, w, h, t){
+  var intro = lab.phase === "intro";
+  var tumbling = intro || now < lab.dieAnimUntil;
+  var face = tumbling ? (Math.floor(now/80) % 6) + 1 : lab.dieFace;
+  var size = Math.min(200, w*0.3, h*0.34);
+  var dx = w*0.27, dy = h*0.64;
+  if (tumbling && !intro){
+    var prog = 1 - (lab.dieAnimUntil - now)/550;
+    dy -= Math.sin(prog*Math.PI) * 46;
+  }
+  ctx.save();
+  ctx.translate(dx, dy);
+  if (tumbling) ctx.rotate(Math.sin(now/70) * 0.16);
+  ctx.fillStyle = "rgba(0,0,0,.35)";
+  rr(-size/2+6, -size/2+12, size, size, size*0.18); ctx.fill();
+  var dgrad = ctx.createLinearGradient(-size/2, -size/2, size/2, size/2);
+  dgrad.addColorStop(0, "#ffffff"); dgrad.addColorStop(1, "#d9def5");
+  ctx.fillStyle = dgrad;
+  rr(-size/2, -size/2, size, size, size*0.18); ctx.fill();
+  ctx.strokeStyle = "rgba(16,20,46,.25)"; ctx.lineWidth = 3;
+  rr(-size/2, -size/2, size, size, size*0.18); ctx.stroke();
+  ctx.fillStyle = face === 6 ? "#e63946" : "#232a5e";
+  PIPS[face].forEach(function(p){
+    ctx.beginPath();
+    ctx.arc(p[0]*size*0.27, p[1]*size*0.27, size*0.085, 0, Math.PI*2);
+    ctx.fill();
+  });
+  ctx.restore();
+  ctx.fillStyle = "#fff"; ctx.textAlign = "center";
+  ctx.font = "800 22px 'Baloo 2', Nunito, sans-serif";
+  ctx.fillText(intro ? "P(each face) = 1/6" : lab.rolls ? "you rolled " + lab.dieFace : "ready… move big!", dx, dy + size/2 + 40);
+
+  /* tally bars with the expected-count dashed line */
+  var total = lab.rolls;
+  var cx0 = w*0.5, cw = w*0.44, baseY = h*0.86, topY = h*0.42, ch = baseY - topY;
+  var maxScale = Math.max(6, Math.max.apply(null, lab.counts), Math.ceil(total/6) + 2);
+  ctx.fillStyle = "rgba(13,17,40,.72)";
+  rr(cx0 - 16, topY - 44, cw + 32, ch + 96, 16); ctx.fill();
+  ctx.fillStyle = "#c6cbf0"; ctx.font = "900 15px Nunito, sans-serif"; ctx.textAlign = "left";
+  ctx.fillText("how many times each face landed", cx0, topY - 18);
+  var slot = cw/6, barW = slot*0.62;
+  var colors = ["#8b7cf6","#35d0e6","#a8e063","#ffd166","#ff8a3d","#ff6b6b"];
+  for (var i = 0; i < 6; i++){
+    var bh = lab.counts[i]/maxScale * ch;
+    var bx = cx0 + slot*i + (slot - barW)/2;
+    ctx.fillStyle = colors[i];
+    if (bh > 0){ rr(bx, baseY - bh, barW, bh, 7); ctx.fill(); }
+    ctx.fillStyle = "#fff"; ctx.textAlign = "center";
+    ctx.font = "800 19px 'Baloo 2', Nunito, sans-serif";
+    ctx.fillText(String(lab.counts[i]), bx + barW/2, baseY - bh - 9);
+    ctx.fillStyle = "#c6cbf0"; ctx.font = "900 16px Nunito, sans-serif";
+    ctx.fillText(String(i+1), bx + barW/2, baseY + 24);
+  }
+  ctx.strokeStyle = "rgba(255,255,255,.6)"; ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.moveTo(cx0 - 6, baseY); ctx.lineTo(cx0 + cw + 6, baseY); ctx.stroke();
+  if (total > 0){
+    var ey = baseY - (total/6)/maxScale * ch;
+    ctx.strokeStyle = "#ffd166"; ctx.lineWidth = 3; ctx.setLineDash([9,7]);
+    ctx.beginPath(); ctx.moveTo(cx0 - 6, ey); ctx.lineTo(cx0 + cw + 6, ey); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = "#ffd166"; ctx.textAlign = "right"; ctx.font = "900 14px Nunito, sans-serif";
+    ctx.fillText("expected if perfectly fair: " + fmt(Math.round(total/6*10)/10) + " each", cx0 + cw + 6, ey - 10);
+  }
+}
+
+var SPIN_SECTORS = [
+  {name:"Red",   frac:"1/2", span:180, color:"#ff6b6b"},
+  {name:"Blue",  frac:"1/3", span:120, color:"#35d0e6"},
+  {name:"Green", frac:"1/6", span:60,  color:"#a8e063"}
+];
+function drawSpinnerLab(now, w, h, t){
+  var intro = lab.phase === "intro";
+  var angle = intro ? t*0.9 : lab.wheelAngle;
+  var cx = w*0.3, cy = h*0.66, R = Math.min(w*0.26, h*0.3, 240);
+  /* wheel */
+  var start = 0;
+  SPIN_SECTORS.forEach(function(sec, i){
+    var a0 = angle + start*Math.PI/180, a1 = angle + (start + sec.span)*Math.PI/180;
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, R, a0, a1); ctx.closePath();
+    ctx.fillStyle = sec.color; ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,.9)"; ctx.lineWidth = 4; ctx.stroke();
+    if (!intro && !lab.spinning && lab.lastSector === i && lab.spins > 0){
+      ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, R, a0, a1); ctx.closePath();
+      ctx.strokeStyle = "#fff"; ctx.lineWidth = 8; ctx.stroke();
+    }
+    var mid = angle + (start + sec.span/2)*Math.PI/180;
+    ctx.fillStyle = "#10142e"; ctx.textAlign = "center";
+    ctx.font = "800 " + Math.max(15, R*0.13) + "px 'Baloo 2', Nunito, sans-serif";
+    ctx.fillText(sec.name, cx + Math.cos(mid)*R*0.64, cy + Math.sin(mid)*R*0.64);
+    ctx.font = "900 " + Math.max(13, R*0.11) + "px Nunito, sans-serif";
+    ctx.fillText("P = " + sec.frac, cx + Math.cos(mid)*R*0.64, cy + Math.sin(mid)*R*0.64 + R*0.15);
+    start += sec.span;
+  });
+  ctx.beginPath(); ctx.arc(cx, cy, R*0.14, 0, Math.PI*2);
+  ctx.fillStyle = "#fff"; ctx.fill();
+  ctx.strokeStyle = "rgba(16,20,46,.3)"; ctx.lineWidth = 3; ctx.stroke();
+  /* pointer at the top */
+  ctx.beginPath();
+  ctx.moveTo(cx - 17, cy - R - 26); ctx.lineTo(cx + 17, cy - R - 26); ctx.lineTo(cx, cy - R + 8);
+  ctx.closePath(); ctx.fillStyle = "#ffd166"; ctx.fill();
+  ctx.strokeStyle = "rgba(16,20,46,.35)"; ctx.lineWidth = 2.5; ctx.stroke();
+
+  /* tally vs expected */
+  var cx0 = w*0.6, cw = w*0.34, baseY = h*0.86, topY = h*0.44, ch = baseY - topY;
+  ctx.fillStyle = "rgba(13,17,40,.72)";
+  rr(cx0 - 16, topY - 44, cw + 32, ch + 96, 16); ctx.fill();
+  ctx.fillStyle = "#c6cbf0"; ctx.font = "900 15px Nunito, sans-serif"; ctx.textAlign = "left";
+  ctx.fillText("tally vs expected (white tick)", cx0, topY - 18);
+  var slot = cw/3, barW = slot*0.56, maxScale = 12;
+  var expected = [lab.spins/2, lab.spins/3, lab.spins/6];
+  SPIN_SECTORS.forEach(function(sec, i){
+    var bh = lab.spinCounts[i]/maxScale * ch;
+    var bx = cx0 + slot*i + (slot - barW)/2;
+    ctx.fillStyle = sec.color;
+    if (bh > 0){ rr(bx, baseY - bh, barW, bh, 7); ctx.fill(); }
+    if (lab.spins > 0){
+      var ey = baseY - expected[i]/maxScale * ch;
+      ctx.strokeStyle = "#fff"; ctx.lineWidth = 4; ctx.lineCap = "round";
+      ctx.beginPath(); ctx.moveTo(bx - 7, ey); ctx.lineTo(bx + barW + 7, ey); ctx.stroke();
+    }
+    ctx.fillStyle = "#fff"; ctx.textAlign = "center";
+    ctx.font = "800 20px 'Baloo 2', Nunito, sans-serif";
+    ctx.fillText(String(lab.spinCounts[i]), bx + barW/2, baseY - bh - 10);
+    ctx.fillStyle = "#c6cbf0"; ctx.font = "900 15px Nunito, sans-serif";
+    ctx.fillText(sec.name + " " + sec.frac, bx + barW/2, baseY + 24);
+  });
+  ctx.strokeStyle = "rgba(255,255,255,.6)"; ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.moveTo(cx0 - 6, baseY); ctx.lineTo(cx0 + cw + 6, baseY); ctx.stroke();
+}
+
+
+/* ================= pose-summoned help drawer =================
+   Panels are never always-on. Right hand up = Why, left hand up =
+   How to play, both hands up = Camera tips. Game pauses while open. */
+var pendingAfterHelp = null;
+function deferIfHelp(fn){
+  if (state.helpOpen){ pendingAfterHelp = fn; return true; }
+  return false;
+}
+function helpContent(name){
+  if (name === "why"){
+    var html = "<h2>Why that answer?</h2>";
+    if (state.lastExplain)
+      html += '<div class="body">' + state.lastExplain + "</div>";
+    else
+      html += "<p>Answer a question first — the one-line working for the last question will appear here, whenever you summon it with a ✌️ victory sign.</p>";
+    if (state.missed.length){
+      html += "<p style='margin-top:16px'><b style='color:#fff'>Review these misses:</b></p><ul class='review'>";
+      state.missed.forEach(function(q){
+        html += '<li><div class="rq">' + q.q + '</div><div class="ra">Answer: <b>' + q.answer + "</b> — " + q.explain + "</div></li>";
+      });
+      html += "</ul>";
+    }
+    return html;
+  }
+  if (name === "how"){
+    return "<h2>How to play</h2><ul>"
+      + "<li><b>Adventure</b> mixes Concept Labs with questions. In labs your body is the variable: run to make speed, raise an arm to make an angle, lift a hand to fill a percentage or tilt a slope, jump and wave to roll a die, swing an arm to spin the probability wheel.</li>"
+      + "<li><b>Questions:</b> solve in your head, then reach either hand into the right bubble and hold it there to lock the answer. Quicker correct answers earn more.</li>"
+      + "<li><b>Every button</b> works by holding your hand over it — watch the white bar fill. No mouse needed after the camera starts.</li>"
+      + "<li><b>Info buttons, top right:</b> hold your hand over <i>Why that answer?</i>, <i>How to play</i> or <i>Camera tips</i> until the bar fills — anytime, even mid-question. The game pauses while a panel is open; press the same button again to close. Shortcuts: a ✌️ <b>victory sign</b> (index + middle fingers up in a V, palm to camera, hold steady) opens <i>Why that answer?</i>, left hand up opens this panel, both hands up opens <i>Camera tips</i>. (Mouse mode: click, or press <b>V</b>.)</li>"
+      + "<li>Stand back so the camera sees head to hips, with room to step side to side and run in place.</li></ul>";
+  }
+  return "<h2>Camera tips</h2><ul>"
+    + "<li>Use <b>Chrome or Edge</b> on the Windows machine and click <b>Allow</b> when the browser asks for the camera. That one click is the only mouse moment.</li>"
+    + "<li>Stand about <b>6–8 feet</b> back, with light falling on you, not behind you.</li>"
+    + "<li>Clear a little floor space — you will step, reach, duck and run in place.</li>"
+    + "<li>If tracking feels jumpy, move a step closer and slow your reach slightly.</li>"
+    + "<li>For the ✌️ <b>victory sign</b>, face your palm to the camera with the two fingers pointing up and hold still for a moment — a yellow ring appears around your hand when it is seen. If it is not picked up, step a little closer so your hand looks bigger.</li>"
+    + "<li>Pose tracking runs entirely in the browser. Nothing is recorded or uploaded.</li></ul>"
+    + '<div class="poselegend">' + POSE_LEGEND.map(function(it){
+        return '<div class="pl">' + poseSVG(it.kind) + it.title + "<span>→ " + it.opens + "</span></div>";
+      }).join("") + "</div>";
+}
+var helpOpenedBy = null;
+function openHelp(name, gestureName){
+  if (state.helpOpen === name){ closeHelp(); return; }
+  if (!state.helpOpen && ["playing","labIntro","lab","power"].indexOf(state.mode) !== -1)
+    state.pausedAt = performance.now();
+  state.helpOpen = name;
+  helpOpenedBy = gestureName || null;
+  $("helpBody").innerHTML = helpContent(name);
+  $("helpDrawer").classList.add("open");
+  updateInfoButtons();
+  armDwellButtons();
+  beep(740,.1);
+}
+function closeHelp(silent){
+  if (!state.helpOpen && !silent) return;
+  var wasOpen = !!state.helpOpen;
+  state.helpOpen = null; helpOpenedBy = null;
+  $("helpDrawer").classList.remove("open");
+  updateInfoButtons();
+  armDwellButtons(); /* a hand still resting on the button must move before it can re-press */
+  if (state.pausedAt){
+    var delta = performance.now() - state.pausedAt;
+    state.pausedAt = 0;
+    state.deadline += delta;
+    pm.deadline += delta;
+    if (lab){
+      lab.deadline += delta; lab.phaseStart += delta;
+      if (lab.activeStart) lab.activeStart += delta;
+      if (lab.holdStart) lab.holdStart += delta;
+    }
+    dwellAns.startAt += delta;
+  }
+  if (wasOpen && pendingAfterHelp){
+    var fn = pendingAfterHelp; pendingAfterHelp = null;
+    setTimeout(fn, 60);
+  }
+  if (!silent) beep(520,.09);
+}
+$("helpClose").addEventListener("click", function(){ closeHelp(); });
+
+/* top-right info buttons: the primary way into the panels, anytime.
+   Click, or hold a hand over one until the bar fills. Same button
+   again (or the drawer's Close) closes; the game pauses while open. */
+function updateInfoButtons(){
+  [["infoWhy","why"],["infoHow","how"],["infoCamera","camera"]].forEach(function(pair){
+    $(pair[0]).classList.toggle("active", state.helpOpen === pair[1]);
+  });
+}
+[["infoWhy","why"],["infoHow","how"],["infoCamera","camera"]].forEach(function(pair){
+  $(pair[0]).addEventListener("click", function(){
+    if (state.helpOpen === pair[1]) closeHelp();
+    else openHelp(pair[1], "button");
+  });
+});
+
+/* ================= gesture detection =================
+   Two trackers: MediaPipe Hands reads fingers, so a ✌️ victory sign
+   (index + middle up, ring + little folded) opens "Why that answer?".
+   MoveNet reads arms: left hand up / both hands up (bent elbow, close
+   to the head — distinct from reaching out to a bubble) open the other
+   panels, and right hand up stays as a backup for "Why" if finger
+   tracking ever fails to load.                                     */
+function detectGesture(w, h){
+  if (!posePts) return null;
+  var p = posePts;
+  if (!p.nose || !p.lw || !p.rw || !p.ls || !p.rs || !p.le || !p.re) return null;
+  var ok = [p.nose,p.lw,p.rw,p.ls,p.rs,p.le,p.re].every(function(k){ return k.score > 0.35; });
+  if (!ok) return null;
+  var rightUp = p.rw.y < p.nose.y - 8 && Math.abs(p.rw.x - p.rs.x) < w*0.17 && p.re.y > p.rw.y + 24 && p.re.y > p.rs.y - 12;
+  var leftUp  = p.lw.y < p.nose.y - 8 && Math.abs(p.lw.x - p.ls.x) < w*0.17 && p.le.y > p.lw.y + 24 && p.le.y > p.ls.y - 12;
+  if (rightUp && leftUp) return "both";
+  if (rightUp && p.lw.y > p.ls.y + 8) return "right";
+  if (leftUp && p.rw.y > p.rs.y + 8) return "left";
+  return null;
+}
+function gestureAction(name){
+  if (state.helpOpen && helpOpenedBy === name)
+    return {label:"Close panel", run:function(){ closeHelp(); }};
+  if (name === "victory")
+    return {label:"Why that answer?", run:function(){ openHelp("why", name); }};
+  if (state.mode === "finished"){
+    if (name === "right") return {label:"Play another round", run:function(){ startRound(); }};
+    if (name === "left") return {label:"Change style / topic", run:showStart};
+    return {label:"Why that answer?", run:function(){ openHelp("why", name); }};
+  }
+  if (name === "right") return {label:"Why that answer?", run:function(){ openHelp("why", name); }};
+  if (name === "left") return {label:"How to play", run:function(){ openHelp("how", name); }};
+  return {label:"Camera tips", run:function(){ openHelp("camera", name); }};
+}
+var gest = {name:null, since:0, locked:false, cooldownUntil:0};
+var GESTURE_HOLD_MS = 1000, VICTORY_HOLD_MS = 650;
+function updateGestures(now, w, h){
+  var toast = $("gestureToast");
+  if (!state.cameraOn || state.mode === "power"){
+    toast.classList.remove("show"); gest.name = null; return;
+  }
+  /* a fresh victory sign wins over arm poses (the hand is often up
+     near the head too); the lock below stops the two racing */
+  var name = (now - victorySeenAt < 300) ? "victory" : detectGesture(w, h);
+  if (!name){ gest.name = null; gest.locked = false; toast.classList.remove("show"); return; }
+  if (gest.locked || now < gest.cooldownUntil){ toast.classList.remove("show"); return; }
+  if (gest.name !== name){ gest.name = name; gest.since = now; }
+  var held = now - gest.since;
+  var holdMs = name === "victory" ? VICTORY_HOLD_MS : GESTURE_HOLD_MS;
+  var act = gestureAction(name);
+  if (held > 120){
+    toast.classList.add("show");
+    $("gestureIcon").innerHTML = poseSVG(name);
+    $("gestureLabel").textContent = (name === "victory" ? "Hold the ✌️… " : "Hold… ") + act.label;
+    $("gestureFill").style.width = clamp(held/holdMs*100, 0, 100) + "%";
+  }
+  if (held >= holdMs){
+    gest.locked = true; gest.cooldownUntil = now + 1400; gest.name = null;
+    toast.classList.remove("show");
+    sndPower();
+    act.run();
+  }
+}
+
+/* ================= hand-dwell buttons (no mouse) =================
+   Hold either hand (or the mouse) over any button and a bar fills;
+   full bar = press. A point must move after a panel opens before it
+   can press, so a resting hand/mouse never fires a button by itself. */
+var dwellBtn = {el:null, pointId:null, since:0, armPos:{}, armed:{}};
+function armDwellButtons(){
+  dwellBtn.el = null; dwellBtn.pointId = null; dwellBtn.since = 0;
+  ["L","R","M"].forEach(function(id){
+    dwellBtn.armPos[id] = {x:points[id].x, y:points[id].y};
+    dwellBtn.armed[id] = false;
+  });
+  document.querySelectorAll(".dwellbar").forEach(function(b){ b.style.width = "0%"; });
+}
+var DWELL_BTN_MS = 900;
+function updateDwellButtons(now){
+  var overlayOpen = !$("startOverlay").hidden || !$("finishOverlay").hidden
+    || !$("powerOverlay").hidden || !!state.helpOpen;
+  /* dwell is always live: the top-right info buttons (and sound) can be
+     pressed mid-game, not only when an overlay is open */
+  $("stage").classList.toggle("dwell-on", overlayOpen || state.cameraOn);
+  var ids = ["L","R","M"].filter(function(id){
+    var p = points[id];
+    if (!p.visible) return false;
+    if (id === "M" && now - p.lastMove > 6000) return false;
+    if (!dwellBtn.armed[id]){
+      var a = dwellBtn.armPos[id];
+      if (a && Math.hypot(p.x - a.x, p.y - a.y) > 28) dwellBtn.armed[id] = true;
+      else return false;
+    }
+    return true;
+  });
+  var els = Array.prototype.slice.call(document.querySelectorAll(".dwellable")).filter(function(el){
+    if (el.disabled) return false;
+    var r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && el.offsetParent !== null;
+  });
+  var hitEl = null, hitId = null;
+  for (var i = 0; i < els.length && !hitEl; i++){
+    var r = els[i].getBoundingClientRect();
+    for (var j = 0; j < ids.length; j++){
+      var p = points[ids[j]];
+      if (p.x >= r.left && p.x <= r.right && p.y >= r.top && p.y <= r.bottom){
+        hitEl = els[i]; hitId = ids[j]; break;
+      }
+    }
+  }
+  document.querySelectorAll(".dwellbar").forEach(function(b){
+    if (!hitEl || b.parentNode !== hitEl) b.style.width = "0%";
+  });
+  if (!hitEl){ dwellBtn.el = null; dwellBtn.pointId = null; return; }
+  if (dwellBtn.el !== hitEl || dwellBtn.pointId !== hitId){
+    dwellBtn.el = hitEl; dwellBtn.pointId = hitId; dwellBtn.since = now;
+  }
+  var bar = hitEl.querySelector(".dwellbar");
+  if (!bar){
+    bar = document.createElement("span"); bar.className = "dwellbar";
+    hitEl.appendChild(bar);
+  }
+  var frac = clamp((now - dwellBtn.since)/DWELL_BTN_MS, 0, 1);
+  bar.style.width = (frac*100) + "%";
+  if (frac >= 1){
+    var el = hitEl;
+    armDwellButtons();
+    el.click();
+  }
+}
+
+/* ================= confetti ================= */
+var particles = [];
+function confetti(){
+  var st = $("stage").getBoundingClientRect();
+  var colors = ["#a8e063","#35d0e6","#ffd166","#ff6b6b","#8b7cf6","#ffffff"];
+  for (var i=0;i<70;i++){
+    particles.push({
+      x: st.width/2 + (Math.random()-0.5)*st.width*0.5,
+      y: st.height*0.45,
+      vx: (Math.random()-0.5)*11, vy: -Math.random()*10-4,
+      s: 5+Math.random()*7, r: Math.random()*Math.PI, vr:(Math.random()-0.5)*0.3,
+      c: pick(colors), life: 1
+    });
+  }
+}
+function drawParticles(){
+  particles = particles.filter(function(p){ return p.life > 0; });
+  particles.forEach(function(p){
+    p.x += p.vx; p.y += p.vy; p.vy += 0.32; p.r += p.vr; p.life -= 0.012;
+    ctx.save(); ctx.translate(p.x,p.y); ctx.rotate(p.r);
+    ctx.globalAlpha = Math.max(0,p.life); ctx.fillStyle = p.c;
+    ctx.fillRect(-p.s/2,-p.s/2,p.s,p.s*0.62); ctx.restore();
+  });
+  ctx.globalAlpha = 1;
+}
+
+/* ================= camera + MoveNet ================= */
+var video = $("video"), canvas = $("overlayCanvas"), ctx = canvas.getContext("2d");
+var poseBusy = false, lastPoseAt = 0;
+
+function setCamPill(text, on){
+  var pill = $("camPill");
+  pill.textContent = text;
+  pill.className = "pill" + (on ? " on" : "");
+}
+
+async function startCamera(){
+  if (state.cameraOn && state.detector){ startRound(); return; }
+  var err = $("camError"); err.className = "camerror"; err.textContent = "";
+  var btn = $("startCamBtn"), lbl = $("startCamLbl");
+  btn.disabled = true; lbl.textContent = "Starting camera…";
+  try{
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia)
+      throw new Error("This browser does not support camera access. Try Chrome or Edge on the Windows machine.");
+    var stream = await navigator.mediaDevices.getUserMedia({
+      video:{ width:{ideal:1280}, height:{ideal:960}, facingMode:"user" }, audio:false
+    });
+    video.srcObject = stream;
+    await video.play();
+    $("stage").classList.add("camera-on");
+    state.cameraOn = true;
+    setCamPill("Camera on · loading pose tracker…", true);
+    if (typeof poseDetection === "undefined" || typeof tf === "undefined")
+      throw new Error("Pose-tracking library could not load (check internet). You can still play with mouse/touch.");
+    try{ await tf.setBackend("webgl"); }catch(e){}
+    await tf.ready();
+    state.detector = await poseDetection.createDetector(
+      poseDetection.SupportedModels.MoveNet,
+      { modelType: poseDetection.movenet.modelType.SINGLEPOSE_LIGHTNING }
+    );
+    setCamPill("Camera on · poses & reaching, no mouse", true);
+    initHands(); /* finger tracking loads in the background; ✌️ works once ready */
+    startRound();
+  }catch(e){
+    var msg = (e && e.name === "NotAllowedError")
+      ? "Camera permission was blocked. Click the camera icon in the browser address bar, choose Allow, then try again — or play with mouse/touch below."
+      : (e && e.message) ? e.message
+      : "Camera could not start. Check that no other app is using it, or play with mouse/touch below.";
+    err.textContent = msg; err.className = "camerror show";
+    if (state.cameraOn && !state.detector){
+      setCamPill("Camera on · mouse/touch play", true);
+      setTimeout(startRound, 1600);
+    }
+  }finally{
+    btn.disabled = false; lbl.textContent = "Start camera & play";
+  }
+}
+
+function mapPoint(kp, st){
+  var vw = video.videoWidth || 640, vh = video.videoHeight || 480;
+  var scale = Math.max(st.width/vw, st.height/vh);
+  var offX = (st.width - vw*scale)/2, offY = (st.height - vh*scale)/2;
+  return { x: st.width - (kp.x*scale + offX), y: kp.y*scale + offY, score: kp.score };
+}
+
+async function poseLoop(now){
+  if (!state.detector || !state.cameraOn || poseBusy) return;
+  if (video.readyState < 2) return;
+  if (now - lastPoseAt < 33) return;
+  lastPoseAt = now; poseBusy = true;
+  try{
+    var poses = await state.detector.estimatePoses(video, {flipHorizontal:false});
+    var st = $("stage").getBoundingClientRect();
+    if (poses && poses.length && poses[0].keypoints){
+      var pts = poses[0].keypoints.map(function(kp){ return mapPoint(kp, st); });
+      posePts = { nose:pts[0], ls:pts[5], rs:pts[6], le:pts[7], re:pts[8],
+                  lw:pts[9], rw:pts[10], lh:pts[11], rh:pts[12],
+                  la:pts[15], ra:pts[16], _all:pts };
+      [["L", pts[9]], ["R", pts[10]]].forEach(function(pair){
+        var p = points[pair[0]], kp = pair[1];
+        if (kp.score > 0.35){
+          p.tx = kp.x; p.ty = kp.y; p.visible = true;
+          if (p.x < -100){ p.x = kp.x; p.y = kp.y; }
+        } else p.visible = false;
+      });
+    } else {
+      posePts = null; points.L.visible = false; points.R.visible = false;
+    }
+  }catch(e){ /* transient inference errors are non-fatal */ }
+  poseBusy = false;
+}
+
+/* ================= finger tracking (MediaPipe Hands) =================
+   Runs beside MoveNet on a downscaled copy of the video, ~12 fps —
+   plenty for a hold-to-open gesture, light enough to share the GPU.
+   A victory sign = index + middle extended and spread in a V, ring +
+   little folded, fingertips above the wrist. Distance ratios make the
+   test rotation-invariant; the tips-up rule stops reaching/open-hand
+   poses from ever counting.                                       */
+var handsModel = null, handsReady = false, handsBusy = false, lastHandsAt = 0;
+var victorySeenAt = -9999, victoryPoint = null;
+var handCanvas = document.createElement("canvas");
+var handCtx = handCanvas.getContext("2d");
+
+function lmDist(a, b){ return Math.hypot(a.x - b.x, a.y - b.y); }
+function fingerExtended(lm, tip, pip, mcp){
+  return lmDist(lm[tip], lm[0]) > lmDist(lm[pip], lm[0]) * 1.12
+      && lmDist(lm[tip], lm[mcp]) > lmDist(lm[pip], lm[mcp]) * 1.35;
+}
+function fingerFolded(lm, tip, pip, mcp){
+  return lmDist(lm[tip], lm[0]) < lmDist(lm[pip], lm[0]) * 1.02
+      || lmDist(lm[tip], lm[mcp]) < lmDist(lm[pip], lm[mcp]) * 1.15;
+}
+function isVictory(lm){
+  if (!lm || lm.length < 21) return false;
+  var handSize = lmDist(lm[0], lm[9]); /* wrist to middle knuckle */
+  if (handSize < 0.055) return false;  /* hand too far / too small to trust */
+  return fingerExtended(lm, 8, 6, 5)          /* index up   */
+      && fingerExtended(lm, 12, 10, 9)        /* middle up  */
+      && fingerFolded(lm, 16, 14, 13)         /* ring down  */
+      && fingerFolded(lm, 20, 18, 17)         /* little down */
+      && lm[8].y < lm[0].y - 0.04 && lm[12].y < lm[0].y - 0.04  /* tips up */
+      && lmDist(lm[8], lm[12]) > handSize * 0.28;               /* V spread */
+}
+function onHandResults(results){
+  if (!handsReady){
+    handsReady = true;
+    setCamPill("Camera on · ✌️ = Why that answer", true);
+  }
+  var hands = (results && results.multiHandLandmarks) || [];
+  for (var i = 0; i < hands.length; i++){
+    if (isVictory(hands[i])){
+      victorySeenAt = performance.now();
+      var lm = hands[i], st = $("stage").getBoundingClientRect();
+      victoryPoint = mapPoint({
+        x: (lm[8].x + lm[12].x)/2 * (video.videoWidth || 640),
+        y: (lm[8].y + lm[12].y)/2 * (video.videoHeight || 480)
+      }, st);
+      return;
+    }
+  }
+}
+function initHands(){
+  if (handsModel) return;
+  try{
+    if (typeof Hands === "undefined") throw new Error("hands library missing");
+    handsModel = new Hands({ locateFile: function(file){
+      return "https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/" + file;
+    }});
+    handsModel.setOptions({ maxNumHands:2, modelComplexity:0,
+      minDetectionConfidence:0.5, minTrackingConfidence:0.5 });
+    handsModel.onResults(onHandResults);
+  }catch(e){
+    handsModel = null;
+    var note = $("poseNote");
+    if (note) note.innerHTML = "One click is needed so the browser can ask for the camera. After that, <b>no mouse</b> — every button works by holding your hand over it, and the <b>info buttons at the top right</b> open <b>Why that answer?</b>, <b>How to play</b> and <b>Camera tips</b> anytime. (Finger tracking could not load, so the ✌️ victory sign is off — right hand up opens <i>Why that answer?</i> instead.)";
+  }
+}
+function handsLoop(now){
+  if (!handsModel || !state.cameraOn || handsBusy) return;
+  if (video.readyState < 2 || now - lastHandsAt < 80) return;
+  lastHandsAt = now; handsBusy = true;
+  var vw = video.videoWidth || 640, vh = video.videoHeight || 480;
+  handCanvas.width = 640; handCanvas.height = Math.round(640 * vh / vw);
+  handCtx.drawImage(video, 0, 0, handCanvas.width, handCanvas.height);
+  handsModel.send({ image: handCanvas }).then(
+    function(){ handsBusy = false; },
+    function(){ handsBusy = false; }
+  );
+}
+
+/* ================= pointer / keyboard fallback ================= */
+$("stage").addEventListener("pointermove", function(e){
+  points.M.tx = e.clientX; points.M.ty = e.clientY;
+  points.M.visible = true; points.M.lastMove = performance.now();
+  if (points.M.x < -100){ points.M.x = e.clientX; points.M.y = e.clientY; }
+});
+document.addEventListener("keydown", function(e){
+  if (state.mode === "playing" && ["1","2","3","4"].indexOf(e.key) !== -1)
+    answer(parseInt(e.key,10)-1);
+  else if (state.mode === "power" && (e.key === " " || e.key === "Enter")){
+    e.preventDefault(); completePowerMove();
+  } else if (e.key === "Escape" && state.helpOpen) closeHelp();
+  else if (e.key === "v" || e.key === "V" || e.key === "?"){
+    if (state.helpOpen === "why") closeHelp(); else openHelp("why", "key");
+  }
+});
+
+/* ================= main loop ================= */
+var DWELL_ANS_MS = 750;
+var lastNow = performance.now();
+function loop(now){
+  requestAnimationFrame(loop);
+  var dt = clamp((now - lastNow)/1000, 0, 0.05); lastNow = now;
+  var stage = $("stage"), st = stage.getBoundingClientRect();
+  var dpr = Math.min(window.devicePixelRatio||1, 2);
+  if (canvas.width !== Math.round(st.width*dpr) || canvas.height !== Math.round(st.height*dpr)){
+    canvas.width = Math.round(st.width*dpr); canvas.height = Math.round(st.height*dpr);
+  }
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,st.width,st.height);
+
+  poseLoop(now);
+  handsLoop(now);
+  drawLab(now, st.width, st.height);
+  drawParticles();
+  /* yellow ring around the hand while a victory sign is being seen */
+  if (victoryPoint && now - victorySeenAt < 300 && state.cameraOn){
+    ctx.save();
+    ctx.strokeStyle = "#ffd166"; ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(victoryPoint.x, victoryPoint.y, 40 + 6*Math.sin(now/90), 0, Math.PI*2);
+    ctx.stroke();
+    ctx.font = "30px Nunito, sans-serif"; ctx.textAlign = "center";
+    ctx.fillText("✌️", victoryPoint.x, victoryPoint.y - 54);
+    ctx.restore();
+  }
+
+  /* smooth input points + hand cursors */
+  ["L","R","M"].forEach(function(id){
+    var p = points[id];
+    if (p.visible){ p.x += (p.tx - p.x)*0.45; p.y += (p.ty - p.y)*0.45; }
+  });
+  [["L","cursorL"],["R","cursorR"]].forEach(function(pair){
+    var p = points[pair[0]], el = $(pair[1]);
+    var show = p.visible || (pair[0] === "R" && !state.cameraOn && points.M.visible);
+    var src = p.visible ? p : points.M;
+    el.style.left = src.x + "px"; el.style.top = src.y + "px";
+    el.style.opacity = show ? "1" : "0";
+    if (pair[0] === "R" && !state.cameraOn)
+      el.querySelector(".tag").textContent = "MOUSE";
+    else if (pair[0] === "R")
+      el.querySelector(".tag").textContent = "RIGHT HAND";
+  });
+
+  var paused = !!state.helpOpen;
+  var effNow = paused && state.pausedAt ? state.pausedAt : now;
+
+  /* timer bar */
+  var frac = 1, low = false;
+  if (state.mode === "playing"){
+    var left = Math.max(0, (state.deadline - effNow)/1000);
+    frac = left / state.qDuration; low = left <= 6;
+    if (left <= 0 && !paused) timeoutQuestion();
+  } else if (lab && ["labIntro","lab","labDone"].indexOf(state.mode) !== -1){
+    frac = clamp((lab.deadline - effNow)/lab.phaseDur, 0, 1);
+    low = state.mode === "lab" && frac < 0.15;
+  } else if (state.mode === "power"){
+    var pleft = Math.max(0, (pm.deadline - effNow)/1000);
+    frac = pleft/14; low = pleft <= 3;
+    if (pleft <= 0 && !paused) skipPowerMove();
+  }
+  $("timerFill").style.width = (clamp(frac,0,1)*100) + "%";
+  $("timerBar").className = low ? "low" : "";
+  $("timerBar").id = "timerBar";
+
+  if (!paused){
+    updateLab(now, dt, st.width, st.height);
+    checkPowerMove(now);
+  }
+  updateGestures(now, st.width, st.height);
+  updateDwellButtons(now);
+
+  /* dwell-to-answer with either hand (or mouse without camera).
+     Re-arms only after movement, so a resting hand cannot auto-answer. */
+  if (state.mode === "playing" && !paused){
+    var ids = state.cameraOn && state.detector ? ["L","R"] : ["M"];
+    var visibleIds = ids.filter(function(id){ return points[id].visible; });
+    if (!dwellAns.armed && visibleIds.length){
+      if (!dwellAns.startPos){
+        dwellAns.startPos = {};
+        visibleIds.forEach(function(id){ dwellAns.startPos[id] = {x:points[id].x, y:points[id].y}; });
+      }
+      var moved = visibleIds.some(function(id){
+        var s = dwellAns.startPos[id];
+        return s && Math.hypot(points[id].x - s.x, points[id].y - s.y) > 40;
+      });
+      if (moved || now - dwellAns.startAt > 2500) dwellAns.armed = true;
+    }
+    if (dwellAns.armed && visibleIds.length){
+      var hit = -1, hitId = null;
+      for (var i = 0; i < targetEls.length && hit === -1; i++){
+        var r = targetEls[i].getBoundingClientRect();
+        var cx = r.left + r.width/2, cy = r.top + r.height/2;
+        for (var j = 0; j < visibleIds.length; j++){
+          var p = points[visibleIds[j]];
+          if (Math.hypot(p.x - cx, p.y - cy) < r.width/2 + 6){ hit = i; hitId = visibleIds[j]; break; }
+        }
+      }
+      targetEls.forEach(function(el, k){
+        if (k !== hit){ el.classList.remove("hovering"); el.style.setProperty("--p", 0); }
+      });
+      if (hit !== -1){
+        if (dwellAns.target !== hit || dwellAns.pointId !== hitId){
+          dwellAns.target = hit; dwellAns.pointId = hitId; dwellAns.since = now;
+        }
+        var f = clamp((now - dwellAns.since)/DWELL_ANS_MS, 0, 1);
+        targetEls[hit].classList.add("hovering");
+        targetEls[hit].style.setProperty("--p", f);
+        if (f >= 1){ dwellAns.target = -1; answer(hit); }
+      } else dwellAns.target = -1;
+    }
+  }
+}
+requestAnimationFrame(loop);
+
+/* ================= buttons ================= */
+function showStart(){
+  closeHelp(true);
+  $("finishOverlay").hidden = true;
+  $("startOverlay").hidden = false;
+  $("stage").classList.remove("playing");
+  state.mode = "idle";
+  armDwellButtons();
+}
+$("startCamBtn").addEventListener("click", function(){ beep(600,.08); startCamera(); });
+$("startMouseBtn").addEventListener("click", function(){
+  beep(600,.08);
+  setCamPill(state.cameraOn ? "Camera on · poses & reaching" : "Mouse / touch mode", state.cameraOn);
+  startRound();
+});
+$("againBtn").addEventListener("click", function(){ beep(600,.08); startRound(); });
+$("changeBtn").addEventListener("click", showStart);
+$("soundBtn").addEventListener("click", function(){
+  state.sound = !state.sound;
+  $("soundWaves").style.opacity = state.sound ? "1" : "0.15";
+  if (state.sound) beep(760,.1);
+});
+
+updateHUD();
+armDwellButtons();
+})();
+</script>
+</body>
+</html>
